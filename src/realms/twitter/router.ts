@@ -11,8 +11,22 @@ import { trimTrailingSlash } from 'hono/trailing-slash';
 import { ContentfulStatusCode } from 'hono/utils/http-status';
 import { activityRequest } from './routes/activity';
 import { getBranding } from '../../helpers/branding';
+import {
+  profileFeedAtomTwitter,
+  profileFeedRssTwitter,
+  profileMediaFeedAtomTwitter,
+  profileMediaFeedRssTwitter
+} from './routes/feed';
 
 export const twitter = new Hono();
+
+/** `?horizon` (empty,1, true, yes, or any value except 0/false/no) uses Horizon web instead of x.com / bsky.app */
+export const isHorizonEmbedParam = (url: URL): boolean => {
+  if (!url.searchParams.has('horizon')) return false;
+  const v = (url.searchParams.get('horizon') ?? '').toLowerCase();
+  if (v === '0' || v === 'false' || v === 'no') return false;
+  return true;
+};
 
 export const getBaseRedirectUrl = (c: Context) => {
   const baseRedirect = c.req.header('cookie')?.match(/(?<=base_redirect=)(.*?)(?=;|$)/)?.[0];
@@ -68,19 +82,19 @@ twitter.get(
   twitterStatusRequest
 );
 twitter.get(
-  '/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-4]}',
+  '/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-9][0-9]*}',
   twitterStatusRequest
 );
 twitter.get(
-  '/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-4]}/:language',
+  '/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-9][0-9]*}/:language',
   twitterStatusRequest
 );
 twitter.get(
-  '/:prefix{(dir|dl)}/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-4]}',
+  '/:prefix{(dir|dl)}/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-9][0-9]*}',
   twitterStatusRequest
 );
 twitter.get(
-  '/:prefix{(dir|dl)}/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-4]}/:language',
+  '/:prefix{(dir|dl)}/:handle{[0-9a-zA-Z_]+}/:endpoint{status(es)?|article}/:id/:mediaType{(photos?|videos?)}/:mediaNumber{[1-9][0-9]*}/:language',
   twitterStatusRequest
 );
 twitter.get('/:handle/:endpoint{status(es)?|article}/:id/*', twitterStatusRequest);
@@ -100,6 +114,11 @@ twitter.get(
   genericTwitterRedirect
 ); /* https://github.com/FxEmbed/FxEmbed/issues/730 */
 twitter.get('/hashtag/:hashtag', genericTwitterRedirect);
+
+twitter.get('/:handle{[0-9a-zA-Z_]+}/feed.xml', profileFeedRssTwitter);
+twitter.get('/:handle{[0-9a-zA-Z_]+}/feed.atom.xml', profileFeedAtomTwitter);
+twitter.get('/:handle{[0-9a-zA-Z_]+}/media.xml', profileMediaFeedRssTwitter);
+twitter.get('/:handle{[0-9a-zA-Z_]+}/media.atom.xml', profileMediaFeedAtomTwitter);
 
 twitter.get('/:handle', _profileRequest);
 /* Redirect profile subpages in case someone links them for some reason (https://github.com/FxEmbed/FxEmbed/issues/603) */

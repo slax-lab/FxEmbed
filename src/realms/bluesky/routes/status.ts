@@ -5,10 +5,11 @@ import { Constants } from '../../../constants';
 import { Experiment, experimentCheck } from '../../../experiments';
 import { Strings } from '../../../strings';
 import { InputFlags } from '../../../types/types';
+import { isHorizonEmbedParam } from '../../twitter/router';
 
-export const bskyStatusRequest = async (c: Context) => {
+export const blueskyStatusRequest = async (c: Context) => {
   console.log('bluesky status request!!!');
-  const { handle, id, language } = c.req.param();
+  const { handle, id, mediaNumber, language } = c.req.param();
   const actualId = id.match(/\w+/g)?.[0] ?? '';
 
   const userAgent = c.req.header('User-Agent') || '';
@@ -56,6 +57,12 @@ export const bskyStatusRequest = async (c: Context) => {
     flags.noActivity = true;
   }
 
+  if (isHorizonEmbedParam(url)) {
+    flags.horizon = true;
+  }
+
+  const horizonBskyStatusUrl = `${Constants.HORIZON_WEB_ROOT}/profile/${handle}/post/${actualId}`;
+
   if (isBotUA || flags.direct || flags.api) {
     if (isBotUA) {
       console.log(`Matched bot UA ${userAgent}`);
@@ -66,11 +73,11 @@ export const bskyStatusRequest = async (c: Context) => {
       c,
       actualId,
       handle,
-      undefined, //mediaNumber ? parseInt(mediaNumber) : undefined,
+      mediaNumber ? parseInt(mediaNumber, 10) : undefined,
       userAgent,
       flags,
       language,
-      DataProvider.Bsky
+      DataProvider.Bluesky
     );
 
     if (statusResponse) {
@@ -80,18 +87,12 @@ export const bskyStatusRequest = async (c: Context) => {
         Since we obviously have no media to give the user, we'll just redirect to the status.
         Embeds will return as usual to bots as if direct media was never specified. */
       if (!isBotUA && !flags.api && !flags.direct) {
-        const url = `${Constants.BSKY_ROOT}/profile/${handle}/post/${actualId}`;
-        if (experimentCheck(Experiment.USE_TRAFFIC_CONTROL)) {
-          const app = await fetch(`https://app.fxembed.com/profile/${handle}/post/${actualId}`);
-          const appBody = await app.text();
-          if (appBody.includes('<!doctype html>')) {
-            return c.html(appBody, 200);
-          } else {
-            return c.redirect(url, 302);
-          }
-        } else {
-          return c.redirect(url, 302);
-        }
+        return c.redirect(
+          flags.horizon
+            ? horizonBskyStatusUrl
+            : `${Constants.BLUESKY_ROOT}/profile/${handle}/post/${actualId}`,
+          302
+        );
       }
 
       c.status(200);
@@ -106,6 +107,11 @@ export const bskyStatusRequest = async (c: Context) => {
       Obviously we just need to redirect to the status directly.*/
     console.log('Matched human UA', userAgent);
 
-    return c.redirect(`${Constants.BSKY_ROOT}/profile/${handle}/post/${actualId}`, 302);
+    return c.redirect(
+      flags.horizon
+        ? horizonBskyStatusUrl
+        : `${Constants.BLUESKY_ROOT}/profile/${handle}/post/${actualId}`,
+      302
+    );
   }
 };

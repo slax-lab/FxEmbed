@@ -5,7 +5,10 @@ wrangler.toml
 .DS_Store
 .wrangler
 branding.json
-
+credentials.json
+credentials.complete.json
+credentials.enc.json
+.credential-key
 .dev.vars*
 !.dev.vars.example
 !.env.example

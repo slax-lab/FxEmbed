@@ -1,18 +1,11 @@
 import i18next from 'i18next';
-import { APIStatus } from '../types/types';
+import { handleQuote as handleQuoteCore } from '@fxembed/atmosphere/helpers';
+import type { APIStatusTombstone } from '../realms/api/schemas';
+import type { APIStatus } from '../types/apiStatus';
 
 /* Helper for Quote Tweets */
-export const handleQuote = (quote: APIStatus): string | null => {
-  console.log('Quoting status ', quote.id);
-
-  let str = `\n`;
-  str += i18next.t('quotedFrom').format({
-    name: quote.author?.name || '',
-    screen_name: quote.author?.screen_name || ''
+export const handleQuote = (quote: APIStatus | APIStatusTombstone): string | null =>
+  handleQuoteCore(quote, {
+    quotedFromTombstone: i18next.t('quotedFromTombstone'),
+    quotedFrom: i18next.t('quotedFrom')
   });
-
-  str += ` \n\n`;
-  str += quote.text;
-
-  return str;
-};

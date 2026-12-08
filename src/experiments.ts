@@ -1,14 +1,17 @@
 export enum Experiment {
-  ELONGATOR_BY_DEFAULT = 'ELONGATOR_BY_DEFAULT',
-  ELONGATOR_PROFILE_API = 'ELONGATOR_PROFILE_API',
   TWEET_DETAIL_API = 'TWEET_DETAIL_API',
   TRANSCODE_GIFS = 'TRANSCODE_GIFS',
   IV_FORCE_THREAD_UNROLL = 'IV_FORCE_THREAD_UNROLL',
   VIDEO_REDIRECT_WORKAROUND = 'VIDEO_REDIRECT_WORKAROUND',
   ACTIVITY_EMBED = 'ACTIVITY_EMBED',
-  USE_TRAFFIC_CONTROL = 'USE_TRAFFIC_CONTROL',
   BROADCAST_STREAM_API = 'BROADCAST_STREAM_API',
-  KITCHENSINK_MEDIA = 'KITCHENSINK_MEDIA'
+  KITCHENSINK_VIDEO = 'KITCHENSINK_VIDEO',
+  KITCHENSINK_GIF = 'KITCHENSINK_GIF',
+  USE_HORIZON_WEB = 'USE_HORIZON_WEB',
+  ENABLE_CUSTOM_BRANDING = 'ENABLE_CUSTOM_BRANDING',
+  TELEGRAM_PBS_PROXY = 'TELEGRAM_PBS_PROXY',
+  COMPONENT_EMBED = 'COMPONENT_EMBED',
+  TWITTER_SEARCH = 'TWITTER_SEARCH'
 }
 
 type ExperimentConfig = {
@@ -18,19 +21,9 @@ type ExperimentConfig = {
 };
 
 const Experiments: { [key in Experiment]: ExperimentConfig } = {
-  [Experiment.ELONGATOR_BY_DEFAULT]: {
-    name: 'Elongator by default',
-    description: 'Enable Elongator by default (guest token lockout bypass)',
-    percentage: 1
-  },
-  [Experiment.ELONGATOR_PROFILE_API]: {
-    name: 'Elongator profile API',
-    description: 'Use Elongator to load profiles',
-    percentage: 1
-  },
   [Experiment.TWEET_DETAIL_API]: {
     name: 'Tweet detail API',
-    description: 'Use Tweet Detail API (where available with elongator)',
+    description: 'Use Tweet Detail API (where available with account proxy)',
     percentage: 1
   },
   [Experiment.TRANSCODE_GIFS]: {
@@ -53,26 +46,53 @@ const Experiments: { [key in Experiment]: ExperimentConfig } = {
     description: 'Use activity embed for Discord',
     percentage: 1
   },
-  [Experiment.USE_TRAFFIC_CONTROL]: {
-    name: 'Enable Traffic Control',
-    description: 'Use the Traffic Control web app to direct human traffic to app or web',
-    percentage: 0
-  },
   [Experiment.BROADCAST_STREAM_API]: {
     name: 'Broadcast Stream',
     description: 'Use FxTwitter Stream to load X/Twitter broadcasts',
     percentage: 0
   },
-  [Experiment.KITCHENSINK_MEDIA]: {
-    name: 'KitchenSink transcoder',
-    description: 'Use KitchenSink transcoder server',
+  [Experiment.KITCHENSINK_VIDEO]: {
+    name: 'KitchenSink video transcoder',
+    description: 'Use KitchenSink video transcoder server',
+    percentage: 0
+  },
+  [Experiment.KITCHENSINK_GIF]: {
+    name: 'KitchenSink GIF transcoder',
+    description: 'Use KitchenSink GIF transcoder server',
+    percentage: 1
+  },
+  [Experiment.USE_HORIZON_WEB]: {
+    name: 'Use Horizon Web',
+    description: 'Use Horizon Web to load X/Twitter pages',
+    percentage: 0
+  },
+  [Experiment.ENABLE_CUSTOM_BRANDING]: {
+    name: 'Enable custom branding',
+    description: 'Enable custom branding',
+    percentage: 0
+  },
+  [Experiment.TELEGRAM_PBS_PROXY]: {
+    name: 'Telegram PBS proxy',
+    description: 'Proxy pbs.twimg.com post photos through PBS proxy for Telegram',
+    percentage: 1
+  },
+  [Experiment.COMPONENT_EMBED]: {
+    name: 'Discord component embed',
+    description: 'Use Discord component embeds',
+    percentage: 0
+  },
+  [Experiment.TWITTER_SEARCH]: {
+    name: 'X/Twitter search',
+    description:
+      'Serve API routes backed by X search (/2/search, /2/search/users, /2/typeahead, /2/status/{id}/quotes). At 0 they answer 503 and the OpenAPI spec marks them unavailable.',
     percentage: 0
   }
 };
 
 export const experimentCheck = (experiment: Experiment, condition = true) => {
-  console.log(`Checking experiment ${experiment}`);
   const experimentEnabled = Experiments[experiment].percentage > Math.random() && condition;
-  console.log(`Experiment ${experiment} enabled: ${experimentEnabled}`);
+  // console.log(
+  //   `Experiment check: ${experiment} (resolved to ${experimentEnabled ? 'true' : 'false'})`
+  // );
   return experimentEnabled;
 };

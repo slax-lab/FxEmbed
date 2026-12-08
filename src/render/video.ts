@@ -3,14 +3,7 @@ import { Constants } from '../constants';
 import { Experiment, experimentCheck } from '../experiments';
 import { handleQuote } from '../helpers/quote';
 import { DataProvider } from '../enum';
-import {
-  APIBlueskyStatus,
-  APIMedia,
-  APITwitterStatus,
-  APIVideo,
-  RenderProperties,
-  ResponseInstructions
-} from '../types/types';
+import type { APITwitterStatus } from '../realms/api/schemas';
 import { getBranding } from '../helpers/branding';
 import { getGIFTranscodeDomain, shouldTranscodeGif } from '../helpers/giftranscode';
 import { getVideoTranscodeDomain, getVideoTranscodeDomainBluesky } from '../helpers/transcode';
@@ -63,13 +56,14 @@ export const renderVideo = (
   }
 
   if ((instructions.authorText ?? '').length < 40 && status.quote) {
-    instructions.authorText += `\n${handleQuote(status.quote)}`;
+    const q = handleQuote(status.quote);
+    if (q) instructions.authorText += `\n${q}`;
   }
 
   let url = video.url;
 
   if (
-    status.provider !== DataProvider.Bsky &&
+    status.provider !== DataProvider.Bluesky &&
     shouldTranscodeGif(properties.context) &&
     video.type === 'gif'
   ) {
@@ -86,7 +80,7 @@ export const renderVideo = (
   // Apply video redirect workaround for Discord/Telegram, but NOT for TikTok
   // TikTok videos need their own proxy with specific cookies/headers
   if (
-    experimentCheck(Experiment.KITCHENSINK_MEDIA, userAgent?.includes('TelegramBot')) &&
+    experimentCheck(Experiment.KITCHENSINK_VIDEO, userAgent?.includes('TelegramBot')) &&
     status.provider !== DataProvider.TikTok
   ) {
     const domain =

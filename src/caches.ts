@@ -9,6 +9,11 @@ export const cacheMiddleware = (): MiddlewareHandler => async (c, next) => {
   // https://developers.cloudflare.com/workers/examples/cache-api/
   let cacheUrl = new URL(request.url);
 
+  // Disable caching for Discord for now because of https://github.com/FxEmbed/FxEmbed/issues/2025
+  if (userAgent.includes('Discordbot') || userAgent.includes('Firefox/92')) {
+    return await next();
+  }
+
   /* User agents that include both Telegram and Discord should not be cached
      since our response would contain quirks of both platforms. */
   if (userAgent.includes('TelegramBot') && userAgent.includes('Discordbot')) {
@@ -36,7 +41,12 @@ export const cacheMiddleware = (): MiddlewareHandler => async (c, next) => {
   }
 
   let cacheKey: Request;
-  const returnAsJson = Constants.API_HOST_LIST.includes(cacheUrl.hostname);
+  const apiRealmHost =
+    Constants.API_HOST_LIST.includes(cacheUrl.hostname) ||
+    Constants.BLUESKY_API_HOST_LIST.includes(cacheUrl.hostname) ||
+    Constants.ATMOSPHERE_API_HOST_LIST.includes(cacheUrl.hostname);
+  const returnAsJson = apiRealmHost;
+  const skipReadThroughCache = apiRealmHost;
 
   /* If caching unavailable, ignore the rest of the cache middleware */
   if (typeof caches === 'undefined') {
@@ -55,7 +65,7 @@ export const cacheMiddleware = (): MiddlewareHandler => async (c, next) => {
   switch (request.method) {
     case 'GET':
       if (
-        !Constants.API_HOST_LIST.includes(cacheUrl.hostname) &&
+        !skipReadThroughCache &&
         !cacheUrl.pathname.startsWith('/api/v1/statuses') &&
         !request.header('Cookie')?.includes('base_redirect')
       ) {

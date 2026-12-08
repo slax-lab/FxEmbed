@@ -1,15 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fxembed",
-  "compatibility_date": "2026-03-03",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-04-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "send_metrics": false,
   "observability": {
     "enabled": true
   },
-  "assets": {
-    "directory": "dist"
-  },
-  "main": "dist/worker.js",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ]
+  "analytics_engine_datasets": [{ "binding": "AnalyticsEngine" }],
+  "build": {
+    "command": "npm run build:atmosphere && npm run build-local"
+  }
 }

@@ -5,7 +5,10 @@ import { tiktokVideoRequest } from './routes/video';
 import { oembed } from './routes/oembed';
 import { tiktokVideoProxy, tiktokVideoProxyOptions } from './routes/proxy';
 import { trimTrailingSlash } from 'hono/trailing-slash';
-import { constructTikTokVideo, fetchTikTokVideo } from '../../providers/tiktok/conversation';
+import {
+  constructTikTokVideo,
+  fetchTikTokVideo
+} from '@fxembed/atmosphere/providers/tiktok/conversation';
 import { versionRoute } from '../common/version';
 
 export const tiktok = new Hono();
@@ -38,8 +41,9 @@ tiktok.get('/api/:id', async c => {
   return c.json(thread);
 });
 
-// Regular video URLs: /@username/video/1234567890
+// Regular post URLs: /@username/video/1234567890 and /@username/photo/1234567890
 tiktok.get('/:handle/video/:id', tiktokVideoRequest);
+tiktok.get('/:handle/photo/:id', tiktokVideoRequest);
 
 // Shorthand URLs: /t/ZP8yxgATu
 // The :id parameter will be detected as a shorthand code and resolved in tiktokVideoRequest

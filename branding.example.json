@@ -2,6 +2,7 @@
   "zones": [
     {
       "name": "FxTwitter",
+      "emojiId": "1554261513970385007",
       "default": true,
       "domains": ["fxtwitter.com", "twittpr.com"],
       "provider": "twitter",
@@ -20,6 +21,7 @@
     },
     {
       "name": "FixupX",
+      "emojiId": "1554261675522134076",
       "domains": ["fixupx.com", "xfixup.com"],
       "provider": "twitter",
       "favicon": "https://abs.twimg.com/favicons/twitter.3.ico",
@@ -37,6 +39,7 @@
     },
     {
       "name": "FxBluesky",
+      "emojiId": "1554261635248685158",
       "domains": ["fxbsky.app"],
       "provider": "bluesky",
       "redirect": "https://bsky.app/profile/fxbsky.app",
@@ -52,13 +55,9 @@
       }
     },
     {
-      "name": "FixTok (beta)",
-      "domains": [
-        "fixtok.wuff.gay",
-        "dxtiktok.com",
-        "wuff.gay",
-        "cocktiktok.com"
-      ],
+      "name": "FixTok",
+      "emojiId": "1554261721231659038",
+      "domains": ["fixtok.wuff.gay", "dxtiktok.com", "wuff.gay", "cocktiktok.com"],
       "provider": "tiktok",
       "redirect": "https://tiktok.com",
       "color": "#6363ff",
@@ -70,6 +69,23 @@
         "32": "https://fxembed-assets.pages.dev/logos/fixtok32.png",
         "48": "https://fxembed-assets.pages.dev/logos/fixtok48.png",
         "64": "https://fxembed-assets.pages.dev/logos/fixtok64.png"
+      }
+    },
+    {
+      "name": "FxInstagram",
+      "emojiId": "1554261586959663205",
+      "domains": ["67instagram.com"],
+      "provider": "instagram",
+      "redirect": "https://www.instagram.com",
+      "color": "#6363ff",
+      "activityIcons": {
+        "default": "https://fxembed-assets.pages.dev/logos/fxinstagram32.png",
+        "svg": "https://fxembed-assets.pages.dev/logos/fxinstagram.svg",
+        "16": "https://fxembed-assets.pages.dev/logos/fxinstagram16.png",
+        "24": "https://fxembed-assets.pages.dev/logos/fxinstagram24.png",
+        "32": "https://fxembed-assets.pages.dev/logos/fxinstagram32.png",
+        "48": "https://fxembed-assets.pages.dev/logos/fxinstagram48.png",
+        "64": "https://fxembed-assets.pages.dev/logos/fxinstagram64.png"
       }
     }
   ]

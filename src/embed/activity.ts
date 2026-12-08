@@ -1,8 +1,10 @@
 /* eslint-disable no-case-declarations */
 import { Strings } from '../strings';
 import { DataProvider, returnError } from './status';
-import { constructTwitterThread } from '../providers/twitter/conversation';
-import { constructBlueskyThread } from '../providers/bsky/conversation';
+import { constructTwitterThread } from '@fxembed/atmosphere/providers/twitter/conversation';
+import { twitterBuildHostFromContext } from '../providers/twitter/build-host-adapter';
+import { constructBlueskyThread } from '@fxembed/atmosphere/providers/bluesky/conversation';
+import { blueskyBuildHostFromContext } from '../providers/bluesky/build-host-adapter';
 import { Constants } from '../constants';
 import { getActivitySocialProof } from '../helpers/socialproof';
 import i18next from 'i18next';
@@ -11,22 +13,17 @@ import { escapeRegex } from '../helpers/utils';
 import { decodeSnowcode } from '../helpers/snowcode';
 import translationResources from '../../i18n/resources';
 import { Experiment, experimentCheck } from '../experiments';
-import {
-  ActivityMediaAttachment,
-  ActivityStatus,
-  APIPhoto,
-  APIPoll,
-  APIStatus,
-  APITwitterStatus,
-  APIVideo,
-  SocialThread
-} from '../types/types';
 import { Context } from 'hono';
 import { shouldTranscodeGif } from '../helpers/giftranscode';
 import { normalizeLanguage } from '../helpers/language';
-import { constructTikTokVideo } from '../providers/tiktok/conversation';
+import { constructTikTokVideo } from '@fxembed/atmosphere/providers/tiktok/conversation';
+import { constructInstagramPost } from '@fxembed/atmosphere/providers/instagram/post';
 import { renderArticleToHtml, DISCORD_ARTICLE_MAX_LENGTH } from '../helpers/article';
-import { TwitterApiMedia, TwitterApiImage, TwitterApiVideo } from '../types/vendor/twitter';
+import {
+  facetUtf16RangeOnPlainText,
+  normalizeUtf16EntityRange
+} from '../helpers/twitterTextIndices';
+import { getLocalizedTombstoneLine, isTombstone } from '../helpers/tombstone';
 
 const convertArticleMediaToAttachment = (
   media: TwitterApiMedia
@@ -138,8 +135,10 @@ interface StatusTextResult {
   articleMedia: TwitterApiMedia[];
 }
 
+const escapeAngleBrackets = (text: string) => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
 const getStatusText = (status: APIStatus): StatusTextResult => {
-  let text = '';
+  let text: string;
 
   // Check if is Twitter so we can detect article
   if (status.provider === DataProvider.Twitter) {
@@ -158,7 +157,8 @@ const getStatusText = (status: APIStatus): StatusTextResult => {
     }
   }
 
-  const convertedStatusText = status.text.trim().replace(/\n/g, '<br>︀︀');
+  const convertedStatusText = escapeAngleBrackets(status.text).trim().replace(/\n/g, '<br>︀︀');
+
   if (status.translation) {
     console.log('translation', JSON.stringify(status.translation));
     const { translation } = status;
@@ -169,22 +169,29 @@ const getStatusText = (status: APIStatus): StatusTextResult => {
       })
     });
 
-    text = `${formatText}<br><br>${formatStatus(translation?.text ?? '', status)}<br><br>`;
+    const translationText = escapeAngleBrackets(translation?.text ?? '');
+    text = `${formatText}<br><br>${formatStatus(translationText, status)}<br><br>`;
     text += `<blockquote><b>${i18next.t('ivOriginalText')}</b><br>${formatStatus(convertedStatusText, status)}</blockquote>`;
   } else {
     text = formatStatus(convertedStatusText, status) + '<br><br>';
   }
   if (status.quote) {
-    // console.log('quote!!', status.quote);
-    const quoteText = (status.quote.translation?.text ?? status.quote.text)
-      .trim()
-      .replace(/\n/g, '<br>︀︀');
-    text += `<blockquote><b>${i18next.t('ivQuoteHeader').format({
-      authorName: status.quote.author.name,
-      authorURL: status.quote.author.url,
-      authorHandle: status.quote.author.screen_name,
-      url: status.quote.url
-    })}</b><br>︀<br>${formatStatus(quoteText, status.quote)}</blockquote>`;
+    if (isTombstone(status.quote)) {
+      text += `<blockquote><i>${status.quote.message}</i></blockquote>`;
+    } else {
+      const quoteText = escapeAngleBrackets(status.quote.translation?.text ?? status.quote.text)
+        .trim()
+        .replace(/\n/g, '<br>︀︀');
+      text += `<blockquote><b>${i18next.t('ivQuoteHeader').format({
+        authorName: status.quote.author.name,
+        authorURL: status.quote.author.url,
+        authorHandle: status.quote.author.screen_name,
+        url: status.quote.url
+      })}</b><br>︀<br>${formatStatus(quoteText, status.quote)}</blockquote>`;
+    }
+  }
+  if (status.replying_to) {
+    text = `<sub>↩ <a href="${status.replying_to.profile_url}" class="u-url mention">${status.replying_to.display_name ?? ''} (@${status.replying_to.screen_name})</a></sub><br>${text}`;
   }
   if (status.poll) {
     text += `${generatePoll(status.poll)}`;
@@ -199,14 +206,17 @@ const getStatusText = (status: APIStatus): StatusTextResult => {
 const linkifyMentions = (text: string, status: APIStatus) => {
   let baseUrl = '';
   switch (status.provider) {
-    case DataProvider.Bsky:
-      baseUrl = `${Constants.BSKY_ROOT}/profile/`;
+    case DataProvider.Bluesky:
+      baseUrl = `${Constants.BLUESKY_ROOT}/profile/`;
       break;
     case DataProvider.Twitter:
       baseUrl = `${Constants.TWITTER_ROOT}/`;
       break;
     case DataProvider.TikTok:
       baseUrl = `${Constants.TIKTOK_ROOT}/@`;
+      break;
+    case DataProvider.Instagram:
+      baseUrl = `${Constants.INSTAGRAM_ROOT}/`;
       break;
   }
   const matches = text.match(/(?<!https?:\/\/[\w.\-_%$@&?!:;/'()*]+)@([\w.]+)(?=\W|$)/g);
@@ -226,14 +236,17 @@ const linkifyMentions = (text: string, status: APIStatus) => {
 const linkifyHashtags = (text: string, status: APIStatus) => {
   let baseUrl = '';
   switch (status.provider) {
-    case DataProvider.Bsky:
-      baseUrl = `${Constants.BSKY_ROOT}/hashtag`;
+    case DataProvider.Bluesky:
+      baseUrl = `${Constants.BLUESKY_ROOT}/hashtag`;
       break;
     case DataProvider.Twitter:
       baseUrl = `${Constants.TWITTER_ROOT}/hashtag`;
       break;
     case DataProvider.TikTok:
       baseUrl = `${Constants.TIKTOK_ROOT}/tag`;
+      break;
+    case DataProvider.Instagram:
+      baseUrl = `${Constants.INSTAGRAM_ROOT}/explore/tags`;
       break;
   }
   const matches = text.match(/(?<!https?:\/\/[\w.\-_%$@&?!:;/'()*]+)#([\w.]+)(?=\W|$)/g);
@@ -266,17 +279,25 @@ const formatStatus = (text: string, status: APIStatus) => {
   const enableFacets = false;
 
   if (status.raw_text && enableFacets) {
-    text = status.raw_text.text;
+    const plainText = status.raw_text.text;
+    text = plainText;
+
+    const noteTweetUnicodeScalarFacets =
+      status.provider === DataProvider.Twitter && (status as APITwitterStatus).is_note_tweet;
+
+    const facetUtf16RangesOnPlain = status.raw_text.facets.map(f =>
+      facetUtf16RangeOnPlainText(plainText, f, noteTweetUnicodeScalarFacets)
+    );
 
     let baseHashtagUrl = '';
     let baseSymbolUrl = '';
     let baseMentionUrl = '';
 
     switch (status.provider) {
-      case DataProvider.Bsky:
-        baseHashtagUrl = `${Constants.BSKY_ROOT}/hashtag`;
-        baseSymbolUrl = `${Constants.TWITTER_ROOT}/search?q=%24`;
-        baseMentionUrl = `${Constants.BSKY_ROOT}/profile/`;
+      case DataProvider.Bluesky:
+        baseHashtagUrl = `${Constants.BLUESKY_ROOT}/hashtag`;
+        baseSymbolUrl = `${Constants.BLUESKY_ROOT}/search?q=%24`;
+        baseMentionUrl = `${Constants.BLUESKY_ROOT}/profile/`;
         break;
       case DataProvider.Twitter:
         baseHashtagUrl = `${Constants.TWITTER_ROOT}/hashtag`;
@@ -288,78 +309,68 @@ const formatStatus = (text: string, status: APIStatus) => {
         baseSymbolUrl = `${Constants.TIKTOK_ROOT}/search?q=%24`;
         baseMentionUrl = `${Constants.TIKTOK_ROOT}/@`;
         break;
+      case DataProvider.Instagram:
+        baseHashtagUrl = `${Constants.INSTAGRAM_ROOT}/explore/tags`;
+        baseSymbolUrl = `${Constants.INSTAGRAM_ROOT}/explore/tags`;
+        baseMentionUrl = `${Constants.INSTAGRAM_ROOT}/`;
+        break;
     }
     let offset = 0;
-    status.raw_text.facets.forEach(facet => {
-      let newFacet = '';
+    status.raw_text.facets.forEach((facet: APIFacet, facetIndex: number) => {
+      const [rawStart, rawEnd] = facetUtf16RangesOnPlain[facetIndex]!;
+      const [start, end] = normalizeUtf16EntityRange(text, rawStart + offset, rawEnd + offset);
+      const oldLen = end - start;
+
+      let newFacet: string;
       switch (facet.type) {
         case 'bold':
-          newFacet = `<b>${text.slice(facet.indices[0] + offset, facet.indices[1] + offset)}</b>`;
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            newFacet +
-            text.slice(facet.indices[1] + offset);
-          offset += newFacet.length - (facet.indices[1] - facet.indices[0]);
+          newFacet = `<b>${text.slice(start, end)}</b>`;
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'italic':
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            `<i>${text.slice(facet.indices[0] + offset, facet.indices[1] + offset)}</i>` +
-            text.slice(facet.indices[1] + offset);
-          offset += 14;
+          newFacet = `<i>${text.slice(start, end)}</i>`;
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'underline':
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            `<u>${text.slice(facet.indices[0] + offset, facet.indices[1] + offset)}</u>` +
-            text.slice(facet.indices[1] + offset);
-          offset += 14;
+          newFacet = `<u>${text.slice(start, end)}</u>`;
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'strikethrough':
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            `<s>${text.slice(facet.indices[0] + offset, facet.indices[1] + offset)}</s>` +
-            text.slice(facet.indices[1] + offset);
-          offset += 14;
+          newFacet = `<s>${text.slice(start, end)}</s>`;
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'url':
           newFacet = `<a href="${facet.replacement}">${facet.display}</a>`;
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            newFacet +
-            text.slice(facet.indices[1] + offset);
-          offset += newFacet.length - (facet.indices[1] - facet.indices[0]);
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'hashtag':
           newFacet = `<a href="${baseHashtagUrl}/${facet.original}">#${facet.original}</a>`;
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            newFacet +
-            text.slice(facet.indices[1] + offset);
-          offset += newFacet.length - (facet.indices[1] - facet.indices[0]);
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'symbol':
-          newFacet = `<a href="${baseSymbolUrl}/${facet.original}">$${facet.original}</a>`;
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            newFacet +
-            text.slice(facet.indices[1] + offset);
-          offset += newFacet.length - (facet.indices[1] - facet.indices[0]);
+          newFacet = baseSymbolUrl
+            ? `<a href="${baseSymbolUrl}/${facet.original}">$${facet.original}</a>`
+            : `$${facet.original}`;
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'mention':
           newFacet = `<a href="${baseMentionUrl}${facet.original}">@${facet.original}</a>`;
-          text =
-            text.slice(0, facet.indices[0] + offset) +
-            newFacet +
-            text.slice(facet.indices[1] + offset);
-          offset += newFacet.length - (facet.indices[1] - facet.indices[0]);
+          text = text.slice(0, start) + newFacet + text.slice(end);
+          offset += newFacet.length - oldLen;
           break;
         case 'media':
-          text = text.slice(0, facet.indices[0] + offset) + text.slice(facet.indices[1] + offset);
-          offset -= facet.indices[1] - facet.indices[0];
+        case 'inline_media':
+          text = text.slice(0, start) + text.slice(end);
+          offset -= oldLen;
           break;
       }
-      console.log('text next step', text);
     });
     text = text.trim().replace(/\n/g, '<br>︀︀');
   } else {
@@ -398,38 +409,63 @@ export const handleActivity = async (
     mediaNumber = decoded.n;
   }
 
+  const preferredProxyServiceHost =
+    typeof decoded.p === 'string' && decoded.p.length > 0 ? decoded.p : undefined;
+
+  console.log('snowcode params', JSON.stringify(decoded));
+
   let thread: SocialThread;
   if (provider === DataProvider.Twitter) {
-    thread = await constructTwitterThread(statusId, false, c, language ?? undefined, false);
-  } else if (provider === DataProvider.Bsky) {
+    thread = await constructTwitterThread(
+      statusId,
+      false,
+      twitterBuildHostFromContext(c),
+      language ?? undefined,
+      false
+    );
+  } else if (provider === DataProvider.Bluesky) {
     thread = await constructBlueskyThread(
       statusId,
       authorHandle ?? '',
       false,
-      c,
-      language ?? undefined
+      blueskyBuildHostFromContext(c),
+      language ?? undefined,
+      preferredProxyServiceHost ? { preferredProxyServiceHost } : undefined
     );
   } else if (provider === DataProvider.TikTok) {
     // Get proxy base URL from the current request for TikTok video proxy
     const requestUrl = new URL(c.req.url);
     const proxyBase = `${requestUrl.protocol}//${requestUrl.host}`;
     thread = await constructTikTokVideo(statusId, proxyBase);
+  } else if (provider === DataProvider.Instagram) {
+    thread = (await constructInstagramPost(statusId, c.req.header('User-Agent'))) as SocialThread;
   } else {
     return returnError(c, Strings.ERROR_API_FAIL);
   }
 
+  if (!thread.status) {
+    if (provider === DataProvider.Bluesky) {
+      return returnError(
+        c,
+        thread.code === 404 ? Strings.ERROR_TWEET_NOT_FOUND : Strings.ERROR_BLUESKY_UNAVAILABLE
+      );
+    }
+    return returnError(c, Strings.ERROR_API_FAIL);
+  }
+
+  if (isTombstone(thread.status)) {
+    const message = await getLocalizedTombstoneLine(thread.status.reason, language ?? undefined);
+    return returnError(c, message);
+  }
+
   await i18next.use(icu).init({
-    lng: normalizeLanguage(language ?? thread.status?.lang ?? 'en'),
+    lng: normalizeLanguage(language ?? thread.status.lang ?? 'en'),
     resources: translationResources,
     fallbackLng: 'en'
   });
 
-  if (!thread.status) {
-    return returnError(c, Strings.ERROR_API_FAIL);
-  }
-
   // Get status text and article media
-  const statusResult = getStatusText(thread.status);
+  const statusResult = getStatusText(thread.status as APIStatus);
   const statusText = statusResult.text;
   const articleMedia = statusResult.articleMedia;
 
@@ -441,7 +477,7 @@ export const handleActivity = async (
     created_at: new Date(thread.status.created_at).toISOString(),
     edited_at: null,
     reblog: null,
-    in_reply_to_id: thread.status.replying_to?.post,
+    in_reply_to_id: null,
     in_reply_to_account_id: null,
     language: thread.status.lang,
     content: statusText,
@@ -487,9 +523,6 @@ export const handleActivity = async (
     poll: null
   };
 
-  console.log('regular media', thread.status.media?.all);
-  console.log('quote media', thread.status.quote?.media?.all);
-
   // Convert article media to attachments format
   const articleAttachments = articleMedia
     .map((media: TwitterApiMedia) => convertArticleMediaToAttachment(media))
@@ -498,10 +531,10 @@ export const handleActivity = async (
   const rawMediaList =
     (thread.status.media?.all?.length ?? 0) > 0
       ? thread.status.media?.all
-      : (thread.status.quote?.media?.all ?? []);
+      : !isTombstone(thread.status.quote)
+        ? (thread.status.quote?.media?.all ?? [])
+        : [];
   let mediaList = rawMediaList;
-
-  console.log('mediaList', mediaList);
 
   if (!textOnly) {
     if (mediaNumber) {
@@ -517,9 +550,12 @@ export const handleActivity = async (
     if (
       forceMosaic &&
       mediaList?.length !== 1 &&
-      (thread.status.media?.mosaic || thread.status.quote?.media?.mosaic)
+      (thread.status.media?.mosaic ||
+        (!isTombstone(thread.status.quote) && thread.status.quote?.media?.mosaic))
     ) {
-      const mosaic = thread.status.media?.mosaic || thread.status.quote?.media?.mosaic;
+      const mosaic =
+        thread.status.media?.mosaic ||
+        (!isTombstone(thread.status.quote) ? thread.status.quote?.media?.mosaic : undefined);
       response.media_attachments = [
         {
           id: '114163769487684704',
@@ -586,10 +622,11 @@ export const handleActivity = async (
               if (video.width < 400 || video.height < 400) {
                 sizeMultiplier = 2;
               }
-              // Apply video redirect workaround, but NOT for TikTok (needs its own proxy)
+              // Apply video redirect workaround, but NOT for TikTok/Instagram (CDN URLs work directly)
               if (
                 experimentCheck(Experiment.VIDEO_REDIRECT_WORKAROUND, !!Constants.API_HOST_LIST) &&
-                thread.status?.provider !== DataProvider.TikTok
+                thread.status?.provider !== DataProvider.TikTok &&
+                thread.status?.provider !== DataProvider.Instagram
               ) {
                 video.url = `https://${Constants.API_HOST_LIST[0]}/2/go?url=${encodeURIComponent(video.url)}`;
               }
@@ -618,7 +655,7 @@ export const handleActivity = async (
         .filter(Boolean) as ActivityMediaAttachment[];
 
       // Merge article media attachments, excluding duplicates by id
-      const existingIds = new Set(response.media_attachments.map(a => a.id));
+      const existingIds = new Set(response.media_attachments.map((a: { id: string }) => a.id));
       const uniqueArticleAttachments = articleAttachments.filter(a => !existingIds.has(a.id));
       response.media_attachments.push(...uniqueArticleAttachments);
     } else if (thread.status.media?.external) {

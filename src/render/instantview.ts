@@ -6,46 +6,15 @@ import { sanitizeText, wrapForeignLinks as wrapForeignLinksUtil } from '../helpe
 import { DataProvider } from '../enum';
 import { getBranding } from '../helpers/branding';
 import { renderArticleToHtml } from '../helpers/article';
-import {
-  APIPhoto,
-  APIPoll,
-  APIStatus,
-  APITwitterStatus,
-  APIUser,
-  RenderProperties,
-  ResponseInstructions
-} from '../types/types';
+import type { APIStatusTombstone, APITwitterStatus } from '../realms/api/schemas';
+import { isTombstone } from '../helpers/tombstone';
 import { getVideoTranscodeDomain, getVideoTranscodeDomainBluesky } from '../helpers/transcode';
 import { experimentCheck, Experiment } from '../experiments';
-
-/**
- * Check if the tweet text is essentially just an article URL with no meaningful additional content.
- */
-const isArticleOnlyTweet = (status: APITwitterStatus): boolean => {
-  if (!status.article) {
-    return false;
-  }
-
-  const text = status.text.trim();
-
-  if (!text) {
-    return true;
-  }
-
-  // Article URLs look like: https://x.com/i/article/<id>
-  const articleUrlPattern = /^https?:\/\/(x\.com|twitter\.com)\/i\/article\/\d+\/?$/;
-  const tcoPattern = /^https?:\/\/t\.co\/\w+$/;
-
-  if (articleUrlPattern.test(text) || tcoPattern.test(text)) {
-    return true;
-  }
-
-  if (text === status.article.title) {
-    return true;
-  }
-
-  return false;
-};
+import {
+  formatTelegramTwitterPostPhotoUrl,
+  proxyTwitterPostPhotoUrl,
+  shouldProxyTelegramPbsPhotos
+} from '../helpers/pbsProxy';
 
 enum AuthorActionType {
   Reply = 'Reply',
@@ -57,15 +26,15 @@ const populateUserLinks = (text: string, status: APIStatus): string => {
   /* TODO: Maybe we can add username splices to our API so only genuinely valid users are linked? */
   let usernamePattern = /@(\w{1,15})/g;
 
-  if (status.provider === DataProvider.Bsky) {
+  if (status.provider === DataProvider.Bluesky) {
     usernamePattern = /@(?!-)([\w.-]+(?<!-))/g;
   }
 
   text.match(usernamePattern)?.forEach(match => {
     const username = match.replace('@', '');
     let url = `${Constants.TWITTER_ROOT}/${username}`;
-    if (status.provider === DataProvider.Bsky) {
-      url = `${Constants.BSKY_ROOT}/profile/${username}`;
+    if (status.provider === DataProvider.Bluesky) {
+      url = `${Constants.BLUESKY_ROOT}/profile/${username}`;
     }
     text = text.replace(
       match,
@@ -75,13 +44,13 @@ const populateUserLinks = (text: string, status: APIStatus): string => {
   return text;
 };
 
-const generateStatusMedia = (status: APIStatus): string => {
+const generateStatusMedia = (status: APIStatus, proxyPbs: boolean, isTelegram: boolean): string => {
   let media = '';
   if (status.media?.all?.length) {
     status.media.all.forEach(mediaItem => {
       let url = mediaItem.url;
 
-      if (experimentCheck(Experiment.KITCHENSINK_MEDIA, !!Constants.VIDEO_TRANSCODE_DOMAIN_LIST)) {
+      if (experimentCheck(Experiment.KITCHENSINK_VIDEO, !!Constants.VIDEO_TRANSCODE_DOMAIN_LIST)) {
         const domain =
           status.provider === DataProvider.Twitter
             ? getVideoTranscodeDomain(status.id)
@@ -92,16 +61,20 @@ const generateStatusMedia = (status: APIStatus): string => {
         case 'photo':
           // eslint-disable-next-line no-case-declarations
           const { altText } = mediaItem as APIPhoto;
+          if (status.provider === DataProvider.Twitter) {
+            url = formatTelegramTwitterPostPhotoUrl(url, isTelegram);
+          }
+          url = proxyTwitterPostPhotoUrl(url, proxyPbs);
           media += `<img src="{url}" {altText}/>`.format({
-            altText: altText ? `alt="${altText}"` : '',
+            altText: altText ? `alt="${sanitizeText(altText)}"` : '',
             url: url
           });
           break;
         case 'video':
-          media += `<video src="${url}" alt="${i18next.t('videoAltTextUnavailable').format({ author: status.author.name })}"/>`;
+          media += `<video src="${url}" alt="${i18next.t('videoAltTextUnavailable').format({ author: sanitizeText(status.author.name ?? '') })}"/>`;
           break;
         case 'gif':
-          media += `<video src="${url}" alt="${i18next.t('gifAltTextUnavailable').format({ author: status.author.name })}"/>`;
+          media += `<video src="${url}" alt="${i18next.t('gifAltTextUnavailable').format({ author: sanitizeText(status.author.name ?? '') })}"/>`;
           break;
       }
     });
@@ -122,7 +95,9 @@ const formatDate = (date: Date, language: string): string => {
   if (language.startsWith('en')) {
     language = 'en-CA'; // Use ISO dates for English to avoid problems with mm/dd vs. dd/mm
   }
-  console.log('language?', language);
+  if (language) {
+    console.log('language override:', language);
+  }
   const formatter = new Intl.DateTimeFormat(language ?? 'en-CA', {
     year: 'numeric',
     month: '2-digit',
@@ -142,7 +117,7 @@ const htmlifyHashtags = (input: string, status: APIStatus): string => {
   const hashtagPattern = /#([a-zA-Z_]\w*)/g;
   return input.replace(hashtagPattern, (match, hashtag) => {
     const encodedHashtag = encodeURIComponent(hashtag);
-    const url = `${status.provider === DataProvider.Twitter ? Constants.TWITTER_ROOT : Constants.BSKY_ROOT}/hashtag/${encodedHashtag}`;
+    const url = `${status.provider === DataProvider.Twitter ? Constants.TWITTER_ROOT : Constants.BLUESKY_ROOT}/hashtag/${encodedHashtag}`;
     return `  <a href="${url}">${match}</a>  `;
   });
 };
@@ -163,10 +138,10 @@ function getTranslatedText(status: APITwitterStatus, isQuote = false): string | 
   }
   let text = paragraphify(sanitizeText(status.translation?.text), isQuote);
   text = htmlifyLinks(text);
-  text = htmlifyHashtags(text, status);
+  text = htmlifyHashtags(text, status as APIStatus);
 
   if (status.provider === DataProvider.Twitter) {
-    text = populateUserLinks(text, status);
+    text = populateUserLinks(text, status as APIStatus);
   }
 
   const formatText = `📑 {translation}`.format({
@@ -196,27 +171,27 @@ const generateInlineAuthorHeader = (
   authorActionType: AuthorActionType | null
 ): string => {
   if (authorActionType === AuthorActionType.Original) {
-    return `<h4><i>${i18next.t('ivAuthorActionOriginal', {
+    return `<h5><i>${i18next.t('ivAuthorActionOriginal', {
       statusUrl: status.url,
-      authorName: author.name,
+      authorName: sanitizeText(author.name ?? ''),
       authorUrl: author.url,
-      authorScreenName: author.screen_name
-    })}</i></h4>`;
+      authorScreenName: sanitizeText(author.screen_name ?? '')
+    })}</i></h5>`;
   } else if (authorActionType === AuthorActionType.FollowUp) {
-    return `<h4><i>${i18next.t('ivAuthorActionFollowUp', {
+    return `<h5><i>${i18next.t('ivAuthorActionFollowUp', {
       statusUrl: status.url,
-      authorName: author.name,
+      authorName: sanitizeText(author.name ?? ''),
       authorUrl: author.url,
-      authorScreenName: author.screen_name
-    })}</i></h4>`;
+      authorScreenName: sanitizeText(author.screen_name ?? '')
+    })}</i></h5>`;
   }
   // Reply / unknown
-  return `<h4><i>${i18next.t('ivAuthorActionReply', {
+  return `<h5><i>${i18next.t('ivAuthorActionReply', {
     statusUrl: status.url,
-    authorName: author.name,
+    authorName: sanitizeText(author.name ?? ''),
     authorUrl: author.url,
-    authorScreenName: author.screen_name
-  })}</i></h4>`;
+    authorScreenName: sanitizeText(author.screen_name ?? '')
+  })}</i></h5>`;
 };
 
 const wrapForeignLinks = (url: string) => {
@@ -229,7 +204,7 @@ const generateStatusFooter = (
   author: APIUser,
   language: string
 ): string => {
-  let description = author.description;
+  let description = sanitizeText(author.description ?? '');
   description = htmlifyLinks(description);
   if (status.provider === DataProvider.Twitter) {
     description = htmlifyHashtags(description, status);
@@ -245,16 +220,18 @@ const generateStatusFooter = (
     `.format({
     socialText: getSocialTextIV(status as APITwitterStatus) || '',
     viewOriginal:
-      !isQuote && status.provider !== DataProvider.Bsky
+      !isQuote && status.provider !== DataProvider.Bluesky
         ? `<a href="${status.url}">${i18next.t('ivViewOriginal')}</a>`
         : notApplicableComment,
     aboutSection:
-      isQuote || status.provider === DataProvider.Bsky
+      isQuote ||
+      status.provider === DataProvider.Bluesky ||
+      status.provider === DataProvider.Instagram
         ? ''
         : `<h2>${i18next.t('ivAboutAuthor')}</h2>
         {pfp}
-        <h2>${author.name}</h2>
-        <p><a href="${author.url}">@${author.screen_name}</a></p>
+        <h2>${sanitizeText(author.name ?? '')}</h2>
+        <p><a href="${author.url}">@${sanitizeText(author.screen_name ?? '')}</a></p>
         <p><b>${description}</b></p>
         <p>{location} {website} {joined}</p>
         <p>
@@ -262,10 +239,10 @@ const generateStatusFooter = (
           {followers} <b>${i18next.t('ivProfileFollowers', { numFollowers: author.followers })}</b> 
           {statuses} <b>${i18next.t('ivProfileStatuses', { numStatuses: author.statuses })}</b>
         </p>`.format({
-            pfp: `<img src="${author.avatar_url?.replace('_200x200', '_400x400')}" alt="${i18next.t('ivProfilePictureAlt', { author: author.name })}" />`,
-            location: author.location ? `📌 ${author.location}` : '',
+            pfp: `<img src="${author.avatar_url?.replace('_200x200', '_400x400')}" alt="${i18next.t('ivProfilePictureAlt', { author: sanitizeText(author.name ?? '') })}" />`,
+            location: author.location ? `📌 ${sanitizeText(author.location)}` : '',
             website: author.website
-              ? `🔗 <a rel="nofollow" href="${wrapForeignLinks(author.website.url)}">${author.website.display_url}</a>`
+              ? `🔗 <a rel="nofollow" href="${wrapForeignLinks(author.website.url)}">${sanitizeText(author.website.display_url ?? '')}</a>`
               : '',
             joined: author.joined ? `📆 ${formatDate(new Date(author.joined), language)}` : '',
             following: truncateSocialCount(author.following, language),
@@ -292,34 +269,32 @@ const generatePoll = (poll: APIPoll, language: string): string => {
 };
 
 const generateCommunityNote = (status: APITwitterStatus): string => {
-  if (status.community_note) {
-    console.log('community_note', status.community_note);
-    const note = status.community_note;
-    const entities = note.entities;
-    entities.sort((a, b) => a.fromIndex - b.fromIndex); // sort entities by fromIndex
+  const note = status.community_note;
+  if (!note) {
+    return '';
+  }
 
-    let lastToIndex = 0;
-    let result = '';
+  let lastToIndex = 0;
+  let result = '';
 
-    entities.forEach(entity => {
-      if (entity?.ref?.type !== 'TimelineUrl') {
-        return;
+  if ('facets' in note) {
+    const sorted = [...note.facets].sort((a, b) => a.indices[0] - b.indices[0]);
+    for (const facet of sorted) {
+      if (facet.type !== 'url') {
+        continue;
       }
-      const fromIndex = entity.fromIndex;
-      const toIndex = entity.toIndex;
-      const url = entity.ref.url;
-
-      // Add the text before the link
+      const [fromIndex, toIndex] = facet.indices;
+      const href = facet.replacement ?? '';
+      const label = facet.display ?? note.text.substring(fromIndex, toIndex);
       result += note.text.substring(lastToIndex, fromIndex);
-
-      // Add the link
-      result += `<a href="${url}">${note.text.substring(fromIndex, toIndex)}</a>`;
-
+      result += `<a href="${href}">${label}</a>`;
       lastToIndex = toIndex;
-    });
+    }
+  }
 
-    // Add the remaining text after the last link
-    result = `<table>
+  result += note.text.substring(lastToIndex);
+
+  return `<table>
       <thead>
         <th><b>${i18next.t('ivCommunityNoteHeader')}</b></th>
       </thead>
@@ -327,30 +302,36 @@ const generateCommunityNote = (status: APITwitterStatus): string => {
         <th>${result.replace(/\n/g, '\n<br>')}</th>
       </tbody>
     </table>`;
-
-    return result;
-  }
-  return '';
 };
 
 const generateStatus = (
-  status: APIStatus,
+  status: APIStatus | APIStatusTombstone,
   author: APIUser,
   language: string,
   isQuote = false,
-  authorActionType: AuthorActionType | null
+  authorActionType: AuthorActionType | null,
+  proxyPbs: boolean,
+  isTelegram: boolean,
+  articleMode = false
 ): string => {
+  if (isTombstone(status)) {
+    const inner = `<i>${sanitizeText(status.message)}</i>`;
+    return isQuote ? `<blockquote>${inner}</blockquote>` : `<p>${inner}</p>`;
+  }
+
   const twitterStatus = status as APITwitterStatus;
 
   // Check if this is a Twitter article
   let articleHtml = '';
   let articleCoverMedia = '';
+  let hasArticleContent = false;
   if (twitterStatus.article) {
     const articleResult = renderArticleToHtml(twitterStatus.article.content, {
       maxLength: undefined, // No limit for Telegram
       fullRenderer: true, // Render inline media for Telegram
       mediaEntities: twitterStatus.article.media_entities,
-      apiHost: Constants.API_HOST_LIST[0] // For wrapping foreign links
+      apiHost: Constants.API_HOST_LIST[0], // For wrapping foreign links
+      photoUrlTransform: url => proxyTwitterPostPhotoUrl(url, proxyPbs)
     });
 
     // Render cover media if available
@@ -358,7 +339,8 @@ const generateStatus = (
       const coverMedia = twitterStatus.article.cover_media;
       if (coverMedia.media_info.__typename === 'ApiImage') {
         const image = coverMedia.media_info;
-        articleCoverMedia = `<img src="${image.original_img_url}" alt="${twitterStatus.article.title}" />`;
+        const coverUrl = proxyTwitterPostPhotoUrl(image.original_img_url, proxyPbs);
+        articleCoverMedia = `<img src="${coverUrl}" alt="${twitterStatus.article.title}" />`;
       }
     }
 
@@ -368,6 +350,13 @@ const generateStatus = (
     ${articleResult.html}
     <hr/>
     `;
+    hasArticleContent = Boolean(articleResult.html.trim() || articleCoverMedia);
+  }
+
+  if (articleMode && hasArticleContent) {
+    return `<!-- Telegram Instant View -->
+  <!-- Embed article (if applicable) -->
+  ${articleHtml}`;
   }
 
   let text = paragraphify(sanitizeText(status.text), isQuote);
@@ -382,7 +371,7 @@ const generateStatus = (
   <!-- Embed article (if applicable) -->
   ${articleHtml || notApplicableComment}
   <!-- Embed media -->
-  ${generateStatusMedia(status)} 
+  ${generateStatusMedia(status, proxyPbs, isTelegram)}
   <!-- Translated text (if applicable) -->
   ${translatedText ? translatedText : notApplicableComment}
   <!-- Inline author (if applicable) -->
@@ -394,26 +383,32 @@ const generateStatus = (
   <!-- Embed poll -->
   ${status.poll ? generatePoll(status.poll, status.lang ?? 'en') : notApplicableComment}
   <!-- Embedded quote status -->
-  ${!isQuote && status.quote ? generateStatus(status.quote, author, language, true, null) : notApplicableComment}`.format(
-    {
-      quoteHeader: isQuote
-        ? '<h4>' +
-          i18next.t('ivQuoteHeader').format({
-            url: status.url,
-            authorName: status.author.name,
-            authorHandle: status.author.screen_name,
-            authorURL: status.author.url
-          }) +
-          '</h4>'
-        : ''
-    }
-  );
+  ${
+    !isQuote && status.quote
+      ? isTombstone(status.quote)
+        ? `<blockquote><i>${sanitizeText(status.quote.message)}</i></blockquote>`
+        : generateStatus(status.quote, author, language, true, null, proxyPbs, isTelegram)
+      : notApplicableComment
+  }`.format({
+    quoteHeader: isQuote
+      ? '<h4>' +
+        i18next.t('ivQuoteHeader').format({
+          url: status.url,
+          authorName: sanitizeText(status.author.name ?? ''),
+          authorHandle: sanitizeText(status.author.screen_name ?? ''),
+          authorURL: status.author.url
+        }) +
+        '</h4>'
+      : ''
+  });
 };
 
 export const renderInstantView = (properties: RenderProperties): ResponseInstructions => {
   console.log('Generating Instant View...');
-  const { status, thread, flags } = properties;
+  const { status, thread, flags, userAgent } = properties;
   const instructions: ResponseInstructions = { addHeaders: [] };
+  const isTelegram = (userAgent ?? '').includes('TelegramBot');
+  const proxyPbs = shouldProxyTelegramPbsPhotos(isTelegram);
 
   let previousThreadPieceAuthor: string | null = null;
   let originalAuthor: string | null = null;
@@ -425,7 +420,7 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
   }
 
   const twitterStatus = status as APITwitterStatus;
-  const articleOnly = twitterStatus.article && isArticleOnlyTweet(twitterStatus);
+  const articleMode = !!twitterStatus.article && (thread?.thread?.length ?? 1) <= 1;
 
   /* Use ISO date for Medium template */
   const statusDate = new Date(status.created_at).toISOString();
@@ -443,15 +438,17 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
       : ``
   ];
 
-  // For article-only tweets, use article title as main heading and skip "View full thread" at top
-  const mainHeading =
-    articleOnly && twitterStatus.article
-      ? twitterStatus.article.title
-      : `${status.author.name} (@${status.author.screen_name})`;
+  // Articles use their own title as the heading and skip the tweet-level thread chrome.
+  const authorLabel = sanitizeText(
+    `${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`
+  );
+  const articleTitle = articleMode ? sanitizeText(twitterStatus.article?.title ?? '') : '';
+  const mainHeading = articleTitle || authorLabel;
 
-  const topSection = articleOnly
-    ? '' // No top "View full thread" for article-only tweets
+  const topSection = articleMode
+    ? ''
     : `<sub><a href="${status.url}">${i18next.t('ivViewOriginal')}</a></sub>`;
+  const authorHeading = articleMode ? `<h2>${authorLabel}</h2>` : '';
 
   instructions.text = `
     <section class="section-backgroundImage">
@@ -468,14 +465,18 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
     <article>
     ${topSection}
     <h1>${mainHeading}</h1>
-        ${articleOnly ? `<h2>${status.author.name} (@${status.author.screen_name})</h2>` : ''}
+        ${authorHeading}
 
     ${useThread
-      .map(status => {
+      .map(item => {
         console.log('previousThreadPieceAuthor', previousThreadPieceAuthor);
-        if (!status) {
+        if (!item) {
           return '';
         }
+        if (isTombstone(item)) {
+          return `<p><i>${sanitizeText(item.message)}</i></p>`;
+        }
+        const status = item as APIStatus;
         if (originalAuthor === null) {
           originalAuthor = status.author?.id;
         }
@@ -512,12 +513,15 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
           status.author ?? thread?.author,
           properties?.targetLanguage ?? 'en',
           false,
-          authorAction
+          authorAction,
+          proxyPbs,
+          isTelegram,
+          articleMode
         );
       })
       .join('')}
-    ${generateStatusFooter(status, false, thread?.author ?? status.author, properties?.targetLanguage ?? 'en')}
-    <br>${`<a href="${status.url}">${i18next.t('ivViewOriginal')}</a>`}
+    ${articleMode ? '' : generateStatusFooter(status, false, thread?.author ?? status.author, properties?.targetLanguage ?? 'en')}
+    ${articleMode ? '' : `<br><a href="${status.url}">${i18next.t('ivViewOriginal')}</a>`}
   </article>`;
 
   return instructions;

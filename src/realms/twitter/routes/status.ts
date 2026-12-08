@@ -1,14 +1,16 @@
 import { Context } from 'hono';
 import { Constants } from '../../../constants';
-import { getBaseRedirectUrl } from '../router';
-import { DataProvider, handleStatus } from '../../../embed/status';
+import { getBaseRedirectUrl, isHorizonEmbedParam } from '../router';
+import { DataProvider, handleStatus, returnError } from '../../../embed/status';
 import { Strings } from '../../../strings';
 import { Experiment, experimentCheck } from '../../../experiments';
 import { InputFlags } from '../../../types/types';
+import { isTwitterNumericStatusId } from '../../../helpers/utils';
 
 /* Handler for status request */
 export const statusRequest = async (c: Context) => {
   const { handle, id, mediaNumber, language } = c.req.param();
+  const numericStatusId = id?.match(/\d{2,20}/)?.[0];
   const url = new URL(c.req.url);
   const flags: InputFlags = {};
 
@@ -92,10 +94,8 @@ export const statusRequest = async (c: Context) => {
   }
 
   if (/twitt/g.test(url.href)) {
-    console.log(`We're using twitter domain`);
     flags.isXDomain = false;
   } else {
-    console.log(`We're using x domain`);
     flags.isXDomain = true;
   }
 
@@ -106,6 +106,13 @@ export const statusRequest = async (c: Context) => {
     flags.api = true;
   }
 
+  if (isHorizonEmbedParam(url)) {
+    flags.horizon = true;
+  }
+
+  const statusIdForRedirect = numericStatusId ?? id;
+  const horizonTwitterStatusUrl = `${Constants.HORIZON_WEB_ROOT}/${handle || 'i'}/status/${statusIdForRedirect}`;
+
   /* Direct media or API access bypasses bot check, returning same response regardless of UA */
   if (isBotUA || flags.direct || flags.api) {
     if (isBotUA) {
@@ -114,10 +121,14 @@ export const statusRequest = async (c: Context) => {
       console.log(`Bypass bot check (Presented user-agent ${userAgent})`);
     }
 
+    if (!numericStatusId || !isTwitterNumericStatusId(numericStatusId)) {
+      return returnError(c, Strings.ERROR_TWEET_NOT_FOUND);
+    }
+
     /* This throws the necessary data to handleStatus (in status.ts) */
     const statusResponse = await handleStatus(
       c,
-      id?.match(/\d{2,20}/)?.[0] || '0',
+      numericStatusId,
       null,
       mediaNumber ? parseInt(mediaNumber) : undefined,
       userAgent,
@@ -125,8 +136,9 @@ export const statusRequest = async (c: Context) => {
       language,
       DataProvider.Twitter
     );
-    /* Do not cache if using a custom redirect */
-    const cacheControl = baseUrl !== Constants.TWITTER_ROOT ? 'max-age=0' : undefined;
+    /* Do not cache if using a custom redirect or Horizon test URLs */
+    const cacheControl =
+      baseUrl !== Constants.TWITTER_ROOT || flags.horizon ? 'max-age=0' : undefined;
 
     if (cacheControl) {
       c.header('cache-control', cacheControl);
@@ -141,8 +153,12 @@ export const statusRequest = async (c: Context) => {
       if (!isBotUA && !flags.api && !flags.direct) {
         const baseUrl = getBaseRedirectUrl(c);
 
-        if (experimentCheck(Experiment.USE_TRAFFIC_CONTROL, baseUrl === Constants.TWITTER_ROOT)) {
-          const app = await fetch(`https://app.fxembed.com/${handle}/status/${id}`);
+        if (flags.horizon) {
+          return c.redirect(horizonTwitterStatusUrl, 302);
+        }
+
+        if (experimentCheck(Experiment.USE_HORIZON_WEB, baseUrl === Constants.TWITTER_ROOT)) {
+          const app = await fetch(`https://app.fxtwitter.com/${handle}/status/${id}`);
           const appBody = await app.text();
           if (appBody.includes('<!doctype html>')) {
             return c.html(appBody, 200);
@@ -177,8 +193,12 @@ export const statusRequest = async (c: Context) => {
        Obviously we just need to redirect to the status directly.*/
     console.log('Matched human UA', userAgent);
 
-    if (experimentCheck(Experiment.USE_TRAFFIC_CONTROL, baseUrl === Constants.TWITTER_ROOT)) {
-      const app = await fetch(`https://app.fxembed.com/${handle}/status/${id}`);
+    if (flags.horizon) {
+      return c.redirect(horizonTwitterStatusUrl, 302);
+    }
+
+    if (experimentCheck(Experiment.USE_HORIZON_WEB, baseUrl === Constants.TWITTER_ROOT)) {
+      const app = await fetch(`https://app.fxtwitter.com/${handle}/status/${id}`);
       const appBody = await app.text();
       console.log('appBody', appBody);
       if (appBody.includes('<!doctype html>')) {

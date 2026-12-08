@@ -15,6 +15,14 @@ export const unescapeText = (text: string) => {
     .replace(/&amp;/g, '&');
 };
 
+export const formatReplyingToAuthorLabel = (replyingTo: {
+  display_name?: string;
+  screen_name: string;
+}): string => {
+  const displayName = replyingTo.display_name?.trim();
+  return displayName ? `${displayName} (@${replyingTo.screen_name})` : `@${replyingTo.screen_name}`;
+};
+
 export const truncateWithEllipsis = (str: string, maxLength: number): string => {
   const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
   const segments = segmenter.segment(str);
@@ -22,7 +30,7 @@ export const truncateWithEllipsis = (str: string, maxLength: number): string => 
   let length = 0;
 
   for (const segment of segments) {
-    if (length + segment.segment.length > maxLength) {
+    if (length + segment.segment.length > maxLength - 1) {
       break;
     }
     truncated += segment.segment;
@@ -50,7 +58,7 @@ export async function withTimeout<T>(
         // Try again, reducing the retries count
         return withTimeout(asyncTask, timeout, retries - 1);
       }
-      throw new Error('Request has timed out too many times');
+      throw new Error('Request has timed out too many times', { cause: error });
     } else {
       throw error as Error;
     }
@@ -77,11 +85,19 @@ export const escapeRegex = (text: string) => {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
 
-export const formatImageUrl = (url: string) => {
+export const formatImageUrl = (url: string, name = 'orig') => {
   try {
     const urlObj = new URL(url);
-    // add name=orig parameter to url
-    urlObj.searchParams.set('name', 'orig');
+    // remove existing name in url in case of conflicting
+    // e.g. https://pbs.twimg.com/media/foobar.jpg:orig
+    urlObj.pathname = urlObj.pathname.replace(/:\w+$/, '');
+
+    if (name) {
+      // add name parameter to url
+      urlObj.searchParams.set('name', name);
+    } else {
+      urlObj.searchParams.delete('name');
+    }
     return urlObj.toString();
   } catch (_e) {
     return url;
@@ -94,7 +110,7 @@ export const formatImageUrl = (url: string) => {
  */
 export const wrapForeignLinks = (url: string, apiHost: string): string => {
   let unwrap = false;
-  const whitelistedDomains = ['twitter.com', 'x.com', 't.me', 'telegram.me', 'bsky.app'];
+  const whitelistedDomains = ['fxtwitter.com', 'fixupx.com', 'fxbsky.app'];
   try {
     const urlObj = new URL(url);
 
@@ -117,4 +133,10 @@ export const isParamTruthy = (param: string | undefined) => {
   }
   const value = param.trim().toLowerCase();
   return value === '1' || value === 'true' || value === 'yes' || value === 'on';
-}
+};
+
+/** X/Twitter status snowflake as a string of digits; bounds match URL parsing in embed routes. */
+export const TWITTER_NUMERIC_STATUS_ID_PATTERN = /^\d{2,20}$/;
+
+export const isTwitterNumericStatusId = (id: string): boolean =>
+  TWITTER_NUMERIC_STATUS_ID_PATTERN.test(id);
