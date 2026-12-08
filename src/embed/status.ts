@@ -106,7 +106,10 @@ export const resolveStatusOgTitle = (
   status: APITwitterStatus,
   isTelegram: boolean,
   fallback: string
-): string => (status.article && isTelegram ? sanitizeText(status.article.title) : fallback);
+): string => {
+  const articleTitle = status.article?.title?.trim();
+  return articleTitle && isTelegram ? sanitizeText(articleTitle) : fallback;
+};
 
 export const returnError = (c: Context, error: string): Response => {
   const branding = getBranding(c);

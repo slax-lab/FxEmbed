@@ -103,3 +103,24 @@ test('article statuses use the article title for Telegram OG metadata', () => {
     'Yifan Xu (@yifanxu_ephai)'
   );
 });
+
+test('an empty article title falls back to the author heading and OG label', () => {
+  const emptyTitle = {
+    ...status,
+    article: { ...status.article!, title: '' }
+  } as APITwitterStatus;
+
+  expect(resolveStatusOgTitle(emptyTitle, true, 'Yifan Xu (@yifanxu_ephai)')).toBe(
+    'Yifan Xu (@yifanxu_ephai)'
+  );
+
+  const { text } = renderInstantView({
+    context: new Request('https://fxtwitter.com/yifanxu_ephai/status/2125852583998742662') as never,
+    status: emptyTitle,
+    thread: { thread: [emptyTitle], author: emptyTitle.author } as never,
+    userAgent: 'TelegramBot (like TwitterBot)',
+    targetLanguage: 'en'
+  });
+
+  expect(text).toContain('<h1>Yifan Xu (@yifanxu_ephai)</h1>');
+});

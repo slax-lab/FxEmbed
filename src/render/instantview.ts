@@ -324,6 +324,7 @@ const generateStatus = (
   // Check if this is a Twitter article
   let articleHtml = '';
   let articleCoverMedia = '';
+  let hasArticleContent = false;
   if (twitterStatus.article) {
     const articleResult = renderArticleToHtml(twitterStatus.article.content, {
       maxLength: undefined, // No limit for Telegram
@@ -349,9 +350,10 @@ const generateStatus = (
     ${articleResult.html}
     <hr/>
     `;
+    hasArticleContent = Boolean(articleResult.html.trim() || articleCoverMedia);
   }
 
-  if (articleMode && articleHtml.trim()) {
+  if (articleMode && hasArticleContent) {
     return `<!-- Telegram Instant View -->
   <!-- Embed article (if applicable) -->
   ${articleHtml}`;
@@ -437,17 +439,16 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
   ];
 
   // Articles use their own title as the heading and skip the tweet-level thread chrome.
-  const mainHeading =
-    articleMode && twitterStatus.article
-      ? sanitizeText(twitterStatus.article.title)
-      : sanitizeText(`${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`);
+  const authorLabel = sanitizeText(
+    `${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`
+  );
+  const articleTitle = articleMode ? sanitizeText(twitterStatus.article?.title ?? '') : '';
+  const mainHeading = articleTitle || authorLabel;
 
   const topSection = articleMode
     ? ''
     : `<sub><a href="${status.url}">${i18next.t('ivViewOriginal')}</a></sub>`;
-  const authorHeading = articleMode
-    ? `<h2>${sanitizeText(`${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`)}</h2>`
-    : '';
+  const authorHeading = articleMode ? `<h2>${authorLabel}</h2>` : '';
 
   instructions.text = `
     <section class="section-backgroundImage">
