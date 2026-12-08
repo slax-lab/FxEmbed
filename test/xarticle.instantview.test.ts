@@ -78,7 +78,7 @@ const status = {
   }
 } as unknown as APITwitterStatus;
 
-test('article Instant View uses the article title and omits tweet chrome', () => {
+test('article Instant View uses the article title and omits the author heading and tweet chrome', () => {
   const { text } = renderInstantView({
     context: new Request('https://fxtwitter.com/yifanxu_ephai/status/2125852583998742662') as never,
     status,
@@ -88,7 +88,7 @@ test('article Instant View uses the article title and omits tweet chrome', () =>
   });
 
   expect(text).toContain('<h1>Sandbox 的未来是 Serverless，而卡住它的是文件系统</h1>');
-  expect(text).toContain('<h2>Yifan Xu (@yifanxu_ephai)</h2>');
+  expect(text).not.toContain('<h2>Yifan Xu (@yifanxu_ephai)</h2>');
   expect(text).toContain('<p>article body</p>');
   expect(text).not.toContain('Agent 大部分时间在思考');
   expect(text).not.toContain('About author');
@@ -123,4 +123,5 @@ test('an empty article title falls back to the author heading and OG label', () 
   });
 
   expect(text).toContain('<h1>Yifan Xu (@yifanxu_ephai)</h1>');
+  expect(text).not.toContain('<h2>Yifan Xu (@yifanxu_ephai)</h2>');
 });

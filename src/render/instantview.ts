@@ -448,7 +448,6 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
   const topSection = articleMode
     ? ''
     : `<sub><a href="${status.url}">${i18next.t('ivViewOriginal')}</a></sub>`;
-  const authorHeading = articleMode ? `<h2>${authorLabel}</h2>` : '';
 
   instructions.text = `
     <section class="section-backgroundImage">
@@ -465,7 +464,6 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
     <article>
     ${topSection}
     <h1>${mainHeading}</h1>
-        ${authorHeading}
 
     ${useThread
       .map(item => {
