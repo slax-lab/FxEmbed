@@ -102,6 +102,12 @@ const isArticleOnlyTweet = (status: APITwitterStatus): boolean => {
   return false;
 };
 
+export const resolveStatusOgTitle = (
+  status: APITwitterStatus,
+  isTelegram: boolean,
+  fallback: string
+): string => (status.article && isTelegram ? sanitizeText(status.article.title) : fallback);
+
 export const returnError = (c: Context, error: string): Response => {
   const branding = getBranding(c);
   console.log('branding', JSON.stringify(branding));
@@ -810,10 +816,9 @@ export const handleStatus = async (
      and we have to pretend to be Medium in order to get working IV, but haven't figured if the template is causing issues.  */
   let text = useIV ? sanitizeText(newText).replace(/\n/g, '<br>') : sanitizeText(newText);
 
-  // For article-only tweets, use article title and preview text
-  let ogTitle = authorLabel;
+  // Articles use their own title; article-only tweets also use the article preview as description
+  const ogTitle = resolveStatusOgTitle(twitterStatus, isTelegram, authorLabel);
   if (articleOnly && twitterStatus.article && isTelegram) {
-    ogTitle = sanitizeText(twitterStatus.article.title);
     text = sanitizeText(twitterStatus.article.preview_text);
   }
 

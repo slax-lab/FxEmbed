@@ -16,35 +16,6 @@ import {
   shouldProxyTelegramPbsPhotos
 } from '../helpers/pbsProxy';
 
-/**
- * Check if the tweet text is essentially just an article URL with no meaningful additional content.
- */
-const isArticleOnlyTweet = (status: APITwitterStatus): boolean => {
-  if (!status.article) {
-    return false;
-  }
-
-  const text = status.text.trim();
-
-  if (!text) {
-    return true;
-  }
-
-  // Article URLs look like: https://x.com/i/article/<id>
-  const articleUrlPattern = /^https?:\/\/(x\.com|twitter\.com)\/i\/article\/\d+\/?$/;
-  const tcoPattern = /^https?:\/\/t\.co\/\w+$/;
-
-  if (articleUrlPattern.test(text) || tcoPattern.test(text)) {
-    return true;
-  }
-
-  if (text === status.article.title) {
-    return true;
-  }
-
-  return false;
-};
-
 enum AuthorActionType {
   Reply = 'Reply',
   Original = 'Original',
@@ -340,7 +311,8 @@ const generateStatus = (
   isQuote = false,
   authorActionType: AuthorActionType | null,
   proxyPbs: boolean,
-  isTelegram: boolean
+  isTelegram: boolean,
+  articleMode = false
 ): string => {
   if (isTombstone(status)) {
     const inner = `<i>${sanitizeText(status.message)}</i>`;
@@ -377,6 +349,12 @@ const generateStatus = (
     ${articleResult.html}
     <hr/>
     `;
+  }
+
+  if (articleMode && articleHtml.trim()) {
+    return `<!-- Telegram Instant View -->
+  <!-- Embed article (if applicable) -->
+  ${articleHtml}`;
   }
 
   let text = paragraphify(sanitizeText(status.text), isQuote);
@@ -440,7 +418,7 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
   }
 
   const twitterStatus = status as APITwitterStatus;
-  const articleOnly = twitterStatus.article && isArticleOnlyTweet(twitterStatus);
+  const articleMode = !!twitterStatus.article && (thread?.thread?.length ?? 1) <= 1;
 
   /* Use ISO date for Medium template */
   const statusDate = new Date(status.created_at).toISOString();
@@ -458,15 +436,18 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
       : ``
   ];
 
-  // For article-only tweets, use article title as main heading and skip "View full thread" at top
+  // Articles use their own title as the heading and skip the tweet-level thread chrome.
   const mainHeading =
-    articleOnly && twitterStatus.article
+    articleMode && twitterStatus.article
       ? sanitizeText(twitterStatus.article.title)
       : sanitizeText(`${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`);
 
-  const topSection = articleOnly
-    ? '' // No top "View full thread" for article-only tweets
+  const topSection = articleMode
+    ? ''
     : `<sub><a href="${status.url}">${i18next.t('ivViewOriginal')}</a></sub>`;
+  const authorHeading = articleMode
+    ? `<h2>${sanitizeText(`${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`)}</h2>`
+    : '';
 
   instructions.text = `
     <section class="section-backgroundImage">
@@ -483,7 +464,7 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
     <article>
     ${topSection}
     <h1>${mainHeading}</h1>
-        ${articleOnly ? `<h2>${sanitizeText(`${status.author.name ?? ''} (@${status.author.screen_name ?? ''})`)}</h2>` : ''}
+        ${authorHeading}
 
     ${useThread
       .map(item => {
@@ -533,12 +514,13 @@ export const renderInstantView = (properties: RenderProperties): ResponseInstruc
           false,
           authorAction,
           proxyPbs,
-          isTelegram
+          isTelegram,
+          articleMode
         );
       })
       .join('')}
-    ${generateStatusFooter(status, false, thread?.author ?? status.author, properties?.targetLanguage ?? 'en')}
-    <br>${`<a href="${status.url}">${i18next.t('ivViewOriginal')}</a>`}
+    ${articleMode ? '' : generateStatusFooter(status, false, thread?.author ?? status.author, properties?.targetLanguage ?? 'en')}
+    ${articleMode ? '' : `<br><a href="${status.url}">${i18next.t('ivViewOriginal')}</a>`}
   </article>`;
 
   return instructions;
