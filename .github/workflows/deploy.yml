@@ -6,14 +6,17 @@ on:
     types:
       - completed
     branches:
+      - dev
+      - beta
       - main
 
 jobs:
   deploy:
-    # Only run if the workflow_run event was successful (when triggered by tests workflow)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    # Only run when the tests workflow succeeded.
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    environment: Production
+    environment:
+      name: ${{ github.event.workflow_run.head_branch == 'main' && 'Production' || (github.event.workflow_run.head_branch == 'beta' && 'Beta' || 'Staging') }}
     name: Deploy
     steps:
       - uses: actions/checkout@v7

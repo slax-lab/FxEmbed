@@ -3,9 +3,13 @@ name: ESLint
 on:
   push:
     branches:
+      - dev
+      - beta
       - main
   pull_request:
     branches:
+      - dev
+      - beta
       - main
 
 jobs:
