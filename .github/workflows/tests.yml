@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [dev, beta, main]
   pull_request:
-    branches: [main]
+    branches: [dev, beta, main]
 
 jobs:
   test:
@@ -17,4 +17,8 @@ jobs:
           cache: 'npm'
           cache-dependency-path: package-lock.json
       - run: npm install
-      - run: npm run build && npm test
+      - run: npm run build
+      - run: npm test
+      - name: Live X smoke test
+        if: github.event_name == 'push'
+        run: node test/smoke/xcom-live.mjs
