@@ -6,14 +6,28 @@ on:
     types:
       - completed
     branches:
+      - dev
+      - beta
       - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options:
+          - Staging
+          - Beta
+          - Production
+        default: Staging
 
 jobs:
   deploy:
-    # Only run if the workflow_run event was successful (when triggered by tests workflow)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    # Run on a manual dispatch, or only when the tests workflow succeeded.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    environment: Production
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.event.workflow_run.head_branch == 'main' && 'Production' || (github.event.workflow_run.head_branch == 'beta' && 'Beta' || 'Staging')) }}
     name: Deploy
     steps:
       - uses: actions/checkout@v7
@@ -32,6 +46,12 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ vars.R2_CREDENTIALS_BUCKET }}
         run: |
+          # R2 carries the encrypted X account bundle; environments without it
+          # (test/beta) deploy a guest-only worker, matching a local `npm run deploy`.
+          if [ -z "${R2_ACCESS_KEY_ID:-}" ]; then
+            echo "R2 credentials not configured; skipping the account credential bundle"
+            exit 0
+          fi
           set -euo pipefail
           node tools/credential-tools.mjs pull
           jq -e '
@@ -46,7 +66,7 @@ jobs:
           name = "${{ vars.CF_WORKER_NAME }}"
           account_id = "${{ secrets.CF_ACCOUNT_ID }}"
           main = "./dist/worker.js"
-          compatibility_date = "${{ vars.CF_COMPATIBILITY_DATE }}"
+          compatibility_date = "${{ vars.CF_COMPATIBILITY_DATE || '2026-04-11' }}"
           send_metrics = false
           no_bundle = true
           analytics_engine_datasets = [
