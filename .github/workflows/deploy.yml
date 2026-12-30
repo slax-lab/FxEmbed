@@ -1,14 +1,10 @@
-name: Deploy to Cloudflare Workers
+name: CI and Cloudflare deployment
 
 on:
-  workflow_run:
-    workflows: ['tests']
-    types:
-      - completed
-    branches:
-      - dev
-      - beta
-      - main
+  pull_request:
+    branches: [dev, beta, main]
+  push:
+    branches: [dev, beta, main]
   workflow_dispatch:
     inputs:
       environment:
@@ -21,23 +17,112 @@ on:
           - Production
         default: Staging
 
+permissions:
+  contents: read
+
 jobs:
-  deploy:
-    # Run on a manual dispatch, or only when the tests workflow succeeded.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+  policy:
     runs-on: ubuntu-latest
-    environment:
-      name: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.event.workflow_run.head_branch == 'main' && 'Production' || (github.event.workflow_run.head_branch == 'beta' && 'Beta' || 'Staging')) }}
-    name: Deploy
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      # No checkout. Native fork approvals are the first, server-side boundary.
+      - name: Validate author or release ref
+        env:
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          TARGET: ${{ inputs.environment }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ "$ASSOCIATION" == MEMBER || "$ASSOCIATION" == OWNER ]] || {
+                echo '::error::A maintainer must review and adopt external changes in an internal PR.'
+                exit 1
+              } ;;
+            workflow_dispatch)
+              case "$GITHUB_REF:$TARGET" in
+                refs/heads/dev:Staging|refs/heads/beta:Beta|refs/heads/main:Production) ;;
+                *) echo '::error::Select dev/Staging, beta/Beta or main/Production.'; exit 1 ;;
+              esac ;;
+            push) ;;
+            *) exit 1 ;;
+          esac
+
+  build:
+    needs: policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.15.0'
-          cache: 'npm'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+
+  eslint:
+    name: Run eslint scanning
+    needs: policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run lint:eslint
+
+  test:
+    needs: policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Live X smoke test
+        if: github.event_name != 'pull_request'
+        run: node test/smoke/xcom-live.mjs
+
+  deploy:
+    needs: [policy, build, eslint, test]
+    if: >-
+      github.repository == 'slax-lab/FxEmbed' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main')
+    concurrency:
+      group: deploy-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'Production' || (github.ref == 'refs/heads/beta' && 'Beta' || 'Staging') }}
+    name: Deploy
+    steps:
+      - name: Reject stale releases after checks or environment approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          [[ "$tip" == "$GITHUB_SHA" ]] || { echo '::error::Branch advanced; deploy its new tip instead.'; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Fetch encrypted credentials from R2
         env:
@@ -81,7 +166,7 @@ jobs:
           EOF
 
       - name: Deploy with Wrangler
-        uses: cloudflare/wrangler-action@v4
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           STANDARD_DOMAIN_LIST: ${{ vars.STANDARD_DOMAIN_LIST }}

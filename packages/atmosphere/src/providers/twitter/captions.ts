@@ -179,7 +179,7 @@ export const attachVideoCaptions = async (
   await Promise.all(
     keys.map(async key => {
       const group = byKey.get(key)!;
-      let captions: APIVideoCaption[] | null = null;
+      let captions: APIVideoCaption[] | null;
       try {
         captions = await fetchVideoCaptions(group[0], fetcher);
       } catch {
