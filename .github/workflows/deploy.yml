@@ -32,10 +32,21 @@ jobs:
           # Private organization membership can appear as COLLABORATOR in webhooks.
           # Refresh this repository variable from org membership on roster changes.
           MEMBER_IDS: ${{ vars.SLAX_MEMBER_IDS }}
+          SYNC_APP: ${{ vars.SYNC_APP_SLUG }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
           TARGET: ${{ inputs.environment }}
         run: |
           case "$GITHUB_EVENT_NAME" in
             pull_request)
+              if [[ -n "$SYNC_APP" && "$AUTHOR" == "${SYNC_APP}[bot]" ]]; then
+                [[ "$HEAD_REPO" == 'slax-lab/FxEmbed' && "$GITHUB_BASE_REF" == dev && "$GITHUB_HEAD_REF" == sync/upstream-* ]] || exit 1
+                tree=$(gh api "repos/$HEAD_REPO/git/trees/$HEAD_SHA" --jq 'if .truncated then error("truncated") else [.tree[].path] | index("UPSTREAM-BLOCKED.md") end')
+                [[ -z "$tree" || "$tree" == null ]] || { echo '::error::Resolve upstream conflicts before merging.'; exit 1; }
+                exit 0
+              fi
               [[ "$ASSOCIATION" == MEMBER || "$ASSOCIATION" == OWNER ||
                  ( "$ASSOCIATION" == COLLABORATOR && "$AUTHOR_ID" =~ ^[0-9]+$ && ",$MEMBER_IDS," == *",$AUTHOR_ID,"* ) ]] || {
                 echo '::error::A maintainer must review and adopt external changes in an internal PR.'
@@ -93,6 +104,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node --test tools/upstream/*.test.mjs
       - name: Live X smoke test
         if: github.event_name != 'pull_request'
         run: node test/smoke/xcom-live.mjs
