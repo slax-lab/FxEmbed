@@ -1,0 +1,8 @@
+# Request maintainer review without requiring a second person's approval.
+/.github/ @Whyjsee
+/package*.json @Whyjsee
+/packages/*/package*.json @Whyjsee
+/esbuild.config.mjs @Whyjsee
+/tools/ @Whyjsee
+/Dockerfile @Whyjsee
+/wrangler*.toml @Whyjsee
