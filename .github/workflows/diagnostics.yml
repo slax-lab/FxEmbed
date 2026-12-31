@@ -6,7 +6,12 @@ on:
         description: 'All includes one AI request and a signed group message'
         type: choice
         default: all
-        options: [all, github-app, deepseek, feishu]
+        options: [all, github-app, deepseek, feishu, card-preview]
+      preview:
+        description: 'Only for card-preview: one style or all five sample messages'
+        type: choice
+        default: B
+        options: [A, B, C, D, E, all-five]
 
 permissions:
   contents: read
@@ -52,6 +57,14 @@ jobs:
           FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
           FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
         run: node tools/upstream/diagnostics.mjs feishu
+      - name: Send selected Feishu sample cards
+        id: preview
+        if: inputs.service == 'card-preview'
+        env:
+          PREVIEW: ${{ inputs.preview }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
+        run: node tools/upstream/preview.mjs
       - name: Report independent results
         if: always()
         run: |
@@ -62,4 +75,5 @@ jobs:
             echo '| GitHub App | ${{ steps.app.outcome }} |'
             echo '| DeepSeek | ${{ steps.ai.outcome }} |'
             echo '| Feishu | ${{ steps.feishu.outcome }} |'
+            echo '| Card preview | ${{ steps.preview.outcome }} |'
           } >> "$GITHUB_STEP_SUMMARY"
