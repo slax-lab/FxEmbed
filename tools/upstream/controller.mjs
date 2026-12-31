@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { integrate, sensitive } from './merge.mjs';
 import { summarize, resolve, notify } from './services.mjs';
+import { card, syncCard } from './cards.mjs';
 
 const repo = 'slax-lab/FxEmbed';
 const prefix = 'sync/upstream-';
@@ -147,7 +148,16 @@ export async function sync({
   const prior = pr && readState(pr, key);
   if (pr && (paused(pr) || !prior)) {
     if (!paused(pr))
-      await send(`FxEmbed #${pr.number} 检测到人工提交或状态缺失，已暂停写入。\n${pr.html_url}`);
+      await send(
+        card({
+          number: pr.number,
+          title: '已暂停同步',
+          color: 'blue',
+          stats: `PR #${pr.number} · dev`,
+          lead: '检测到人工提交或同步状态缺失。',
+          next: '请检查分支，必要时手动完成同步。'
+        })
+      );
     return { status: 'paused' };
   }
   const branch =
@@ -241,9 +251,10 @@ export async function sync({
   const published = pr
     ? await api('PATCH', `/pulls/${pr.number}`, { title, body })
     : await api('POST', '/pulls', { title, body, head: branch, base: 'dev', draft: blocked });
-  const { number, html_url: url } = published;
+  const { number } = published;
+  let problem;
   if (!blocked) {
-    const problem = await checks(api, number, next, base, sleep);
+    problem = await checks(api, number, next, base, sleep);
     if (problem) reasons.push(problem);
   }
   // This is the only merge call. Never resume auto-merge for an existing PR,
@@ -281,8 +292,20 @@ export async function sync({
       console.warn('Cannot add sync labels')
     );
   }
+  const changed = git(['diff', '--name-only', '-z', base, next]).split('\0').filter(Boolean).length;
   await send(
-    `FxEmbed #${number} · ${blocked ? '冲突未解决，保留 PR' : status === 'merged' ? '已自动合入 dev' : '待人工合并'}\n新增 ${count}，累计 ${total} 个提交\n${url}\n${reasons.join('、')}\n${summary}\n${details.slice(0, 1000)}`
+    syncCard({
+      number,
+      count,
+      total,
+      files: changed,
+      conflicts,
+      unresolved,
+      summary,
+      merged: status === 'merged',
+      updated: !!pr,
+      problem
+    })
   );
   return { ...report, status, number };
 }
@@ -302,7 +325,15 @@ export async function cleanup({ client, cwd, commit, send = notify }) {
         .join('\n')
         .slice(-2600);
       await send(
-        `FxEmbed #${pr.number} · 已手动合入 dev\n${pr.html_url}\n${safe(merged.title)}\n${summaries}\n各轮功能及冲突记录见 PR，部署状态以 Actions 为准。`
+        card({
+          number: pr.number,
+          title: '已手动合入 dev',
+          color: 'green',
+          stats: `PR #${pr.number} · 变更 ${merged.changed_files} 个文件`,
+          lead: '**上游更新**',
+          summary: summaries,
+          next: '无需处理，部署状态请查看 Actions。'
+        })
       );
     }
     try {

@@ -114,7 +114,8 @@ test('clean first round merges once; no new commits produce no notification', as
   assert.equal(f.messages.length, 0);
   assert.equal((await f.run()).status, 'merged');
   assert.equal(f.merges, 1);
-  assert.match(f.messages[0], /更新摘要/);
+  assert.match(JSON.stringify(f.messages[0]), /更新摘要/);
+  assert.equal(f.messages[0].header.template, 'green');
 });
 test('existing PR appends history without gaining auto-merge after CI recovery', async t => {
   const f = fixture(t);
