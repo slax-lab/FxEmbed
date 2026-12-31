@@ -67,7 +67,7 @@ export async function summarize({ commits, files }) {
   if (safe.length && process.env.DEEPSEEK_API_KEY) {
     try {
       const { summary } = await chat(
-        'Return {"summary":"..."} in Chinese. Summarize the listed changes as concise feature, bug fix or dependency bullets. Only state what commit titles support; omit empty categories. Never claim checks, conflict resolution, approval or deployment. No links.',
+        'Return {"summary":"..."} in Chinese. Use up to three short bullets, 160 Chinese characters total. Prioritize features and fixes, group related dependencies and omit intermediate versions. Only state what upstream titles support; omit empty categories. Never claim checks, conflict resolution, approval or deployment. No links.',
         { titles: safe.slice(0, 80), files: files.slice(0, 80).map(f => f.slice(0, 180)) },
         1800
       );
@@ -192,6 +192,7 @@ export async function resolve({ path, base, ours, theirs, onResolved }) {
 }
 
 export async function notify(text) {
+  if (text?.schema === '2.0') return postFeishu({ msg_type: 'interactive', card: text }, 3);
   const message = clean(text)
     .split('\n')
     .map(line => (sensitive.test(line) ? '[已隐藏]' : line))

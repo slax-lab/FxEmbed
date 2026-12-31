@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { createClient } from './github.mjs';
 import { checkModel, notify } from './services.mjs';
+import { card } from './cards.mjs';
 
 export async function diagnose(
   service,
@@ -18,8 +19,16 @@ export async function diagnose(
     const status = value =>
       ({ success: '通过', failure: '失败', skipped: '未测试' })[value] ?? '未知';
     const flag = value => (value === 'true' ? '开启' : '关闭');
+    const failed = [env.APP_RESULT, env.AI_RESULT].includes('failure');
     await send(
-      `🧪 FxEmbed · 连通性测试（未同步代码）\nGitHub App：${status(env.APP_RESULT)}\nDeepSeek：${status(env.AI_RESULT)}\n定时同步：${flag(env.SYNC_ENABLED)} · 自动合并：${flag(env.SYNC_AUTO_MERGE)}\nslax-lab/FxEmbed → dev`
+      card({
+        title: '连通性测试',
+        color: failed ? 'red' : 'blue',
+        stats: 'slax-lab/FxEmbed · 未同步代码',
+        lead: `**GitHub App**　${status(env.APP_RESULT)}\n**DeepSeek**　${status(env.AI_RESULT)}\n**飞书机器人**　签名消息测试`,
+        details: `定时同步：${flag(env.SYNC_ENABLED)} · 自动合并：${flag(env.SYNC_AUTO_MERGE)}`,
+        next: failed ? '请查看失败步骤。' : '无需处理。'
+      })
     );
   } else throw new Error('Unknown diagnostic');
 }

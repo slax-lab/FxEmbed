@@ -53,6 +53,7 @@ test('Feishu probe only reports statuses and never echoes config', async () => {
     send: async text => messages.push(text)
   });
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /失败.*\n.*未测试.*\n.*开启.*关闭/);
-  assert.doesNotMatch(messages[0], /private/);
+  assert.equal(messages[0].header.template, 'red');
+  assert.match(JSON.stringify(messages[0]), /失败.*未测试.*开启.*关闭/);
+  assert.doesNotMatch(JSON.stringify(messages[0]), /private/);
 });
