@@ -11,6 +11,8 @@ Only `FxEmbed/FxEmbed:main` → `slax-lab/FxEmbed:dev`. Never deploy from the sy
 
 ## Start and stop
 
+Run **Actions → Upstream Sync Diagnostics → Run workflow → dev** at any time, even with both switches off. Select `github-app` (mint a scoped token and read refs, PRs and checks), `deepseek` (one billable synthetic Chinese JSON request), `feishu` (signed test message), or `all` (default). Review the per-service summary. No candidate code runs, no Git writes are attempted, and webhook acceptance does not prove a person saw the message.
+
 - `node --test tools/upstream/*.test.mjs` uses temporary Git histories and mock services. `node tools/upstream/run.mjs --dry-run` compares public branch tips in a disposable bare repository. It does not read open PRs, push, execute candidate code, call AI or send Feishu messages.
 - After the workflow lands on `dev`, run **Actions → Sync FxEmbed upstream → Run workflow → dev**, first with `dry_run` checked, then unchecked to create a real PR. Manual dispatch bypasses the schedule switch. Keep auto-merge off for the first exercise. Review the message, aggregate count, CI and diff. A failed App push should be investigated without granting broad workflow permissions.
 - Set `SYNC_ENABLED=true` to enable the schedule and merged-branch cleanup on pushes to dev. `SYNC_FREQUENCY` options are `daily` (default 09:17 China time), `twice-daily` (09:17 and 21:17) and `weekly` (Monday 09:17). Other slots display as skipped; GitHub may delay schedules. No delta means no PR or notification. Disabled schedules do not cancel an in-flight run; cancel it explicitly in Actions if needed.

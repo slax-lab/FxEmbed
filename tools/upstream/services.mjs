@@ -40,11 +40,22 @@ async function chat(instruction, data, maxTokens) {
       ]
     })
   });
-  if (!response.ok) throw new Error('DeepSeek unavailable');
+  if (!response.ok)
+    throw Object.assign(new Error('DeepSeek unavailable'), { status: response.status });
   const choice = (await response.json()).choices?.[0];
   if (choice?.finish_reason !== 'stop' || sensitive.test(choice.message.content))
     throw new Error('Invalid AI response');
   return JSON.parse(choice.message.content);
+}
+
+export async function checkModel() {
+  const result = await chat(
+    'Return JSON {"summary":"..."} with one short Chinese summary of the example.',
+    { title: 'Fix missing image captions' },
+    1800
+  );
+  if (typeof result?.summary !== 'string' || !/[\u4e00-\u9fff]/.test(result.summary))
+    throw new Error('Expected Chinese JSON');
 }
 
 export async function summarize({ commits, files }) {
