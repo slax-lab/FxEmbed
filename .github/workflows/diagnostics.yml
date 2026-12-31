@@ -1,0 +1,65 @@
+name: Upstream Sync Diagnostics
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: 'All includes one AI request and a signed group message'
+        type: choice
+        default: all
+        options: [all, github-app, deepseek, feishu]
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    if: github.repository == 'slax-lab/FxEmbed' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: UpstreamSync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/upstream
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - name: Verify App installation and repository access
+        id: app
+        if: inputs.service == 'all' || inputs.service == 'github-app'
+        env:
+          SYNC_APP_ID: ${{ vars.SYNC_APP_ID }}
+          SYNC_APP_SLUG: ${{ vars.SYNC_APP_SLUG }}
+          SYNC_APP_PRIVATE_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+        run: node tools/upstream/diagnostics.mjs github-app
+      - name: Check Chinese JSON output using synthetic input
+        id: ai
+        if: ${{ !cancelled() && (inputs.service == 'all' || inputs.service == 'deepseek') }}
+        env:
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: node tools/upstream/diagnostics.mjs deepseek
+      - name: Send signed Feishu test notification
+        id: feishu
+        if: ${{ !cancelled() && (inputs.service == 'all' || inputs.service == 'feishu') }}
+        env:
+          APP_RESULT: ${{ steps.app.outcome }}
+          AI_RESULT: ${{ steps.ai.outcome }}
+          SYNC_ENABLED: ${{ vars.SYNC_ENABLED }}
+          SYNC_AUTO_MERGE: ${{ vars.SYNC_AUTO_MERGE }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
+        run: node tools/upstream/diagnostics.mjs feishu
+      - name: Report independent results
+        if: always()
+        run: |
+          {
+            echo '### Sync diagnostics · no branch, PR or deployment changes'
+            echo '| Service | Result |'
+            echo '|---|---|'
+            echo '| GitHub App | ${{ steps.app.outcome }} |'
+            echo '| DeepSeek | ${{ steps.ai.outcome }} |'
+            echo '| Feishu | ${{ steps.feishu.outcome }} |'
+          } >> "$GITHUB_STEP_SUMMARY"
