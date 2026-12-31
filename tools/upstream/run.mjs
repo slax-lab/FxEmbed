@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createClient } from './github.mjs';
 import { cleanup, gitAt, sync } from './controller.mjs';
 import { notify } from './services.mjs';
+import { card } from './cards.mjs';
 
 const env = process.env;
 const dry = process.argv[2] === '--dry-run';
@@ -61,7 +62,13 @@ try {
   if (dry) console.error(error.message);
   else if (env.FEISHU_WEBHOOK_URL && env.FEISHU_WEBHOOK_SECRET) {
     await notify(
-      `FxEmbed 同步失败：${stage}。请检查任务，未完成的 PR 保留。\nhttps://github.com/slax-lab/FxEmbed/actions/runs/${env.GITHUB_RUN_ID}`
+      card({
+        title: '同步任务异常',
+        color: 'red',
+        stats: 'slax-lab/FxEmbed · dev',
+        lead: `**失败阶段**　${stage}`,
+        next: '请检查运行记录和当前 PR 状态。'
+      })
     ).catch(() => console.error('Feishu delivery failed'));
   }
 } finally {

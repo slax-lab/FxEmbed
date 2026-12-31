@@ -2,7 +2,8 @@ name: Sync FxEmbed upstream
 
 on:
   schedule:
-    # Non-overlapping windows in Asia/Shanghai. Skipped slots do not start a runner.
+    # UTC: daily 10:30 Asia/Shanghai; preserve the other frequency presets.
+    - cron: '30 2 * * *'
     - cron: '17 1 * * 1'
     - cron: '17 1 * * 0,2-6'
     - cron: '17 13 * * *'
@@ -24,9 +25,10 @@ jobs:
       github.repository == 'slax-lab/FxEmbed' && github.ref == 'refs/heads/dev' &&
       (github.event_name == 'workflow_dispatch' ||
        (vars.SYNC_ENABLED == 'true' &&
-        (github.event_name == 'push' || github.event.schedule == '17 1 * * 1' ||
-         (github.event.schedule == '17 1 * * 0,2-6' && vars.SYNC_FREQUENCY != 'weekly') ||
-         vars.SYNC_FREQUENCY == 'twice-daily')))
+        (github.event_name == 'push' ||
+         (github.event.schedule == '30 2 * * *' && (vars.SYNC_FREQUENCY == 'daily' || !vars.SYNC_FREQUENCY)) ||
+         (github.event.schedule == '17 1 * * 1' && vars.SYNC_FREQUENCY == 'weekly') ||
+         (vars.SYNC_FREQUENCY == 'twice-daily' && github.event.schedule != '30 2 * * *'))))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency:
