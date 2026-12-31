@@ -192,15 +192,24 @@ export async function resolve({ path, base, ours, theirs, onResolved }) {
 }
 
 export async function notify(text) {
-  const { FEISHU_WEBHOOK_URL: url, FEISHU_WEBHOOK_SECRET: secret } = process.env;
-  if (!secret || !/^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[\w-]+$/.test(url))
-    throw new Error('Missing or invalid Feishu configuration');
   const message = clean(text)
     .split('\n')
     .map(line => (sensitive.test(line) ? '[已隐藏]' : line))
     .join('\n')
     .slice(0, 4200);
-  for (let attempt = 0; attempt < 3; attempt++) {
+  return postFeishu({ msg_type: 'text', content: { text: message } }, 3);
+}
+
+export function previewCard(card) {
+  // One attempt per sample: do not duplicate a message on an ambiguous timeout.
+  return postFeishu({ msg_type: 'interactive', card }, 1);
+}
+
+async function postFeishu(payload, attempts) {
+  const { FEISHU_WEBHOOK_URL: url, FEISHU_WEBHOOK_SECRET: secret } = process.env;
+  if (!secret || !/^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[\w-]+$/.test(url))
+    throw new Error('Missing or invalid Feishu configuration');
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const timestamp = String(Math.floor(Date.now() / 1000));
     const sign = createHmac('sha256', `${timestamp}\n${secret}`).update('').digest('base64');
     try {
@@ -209,13 +218,13 @@ export async function notify(text) {
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ timestamp, sign, msg_type: 'text', content: { text: message } })
+        body: JSON.stringify({ timestamp, sign, ...payload })
       });
       if (response.ok && (await response.json()).code === 0) return;
     } catch {
       /* Never print URLs, request headers or response bodies. */
     }
-    if (attempt < 2) await wait(500 * 2 ** attempt);
+    if (attempt + 1 < attempts) await wait(500 * 2 ** attempt);
   }
-  throw new Error('Feishu notification failed after 3 attempts');
+  throw new Error(`Feishu notification failed after ${attempts} attempt(s)`);
 }
