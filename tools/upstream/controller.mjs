@@ -4,6 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { integrate, sensitive } from './merge.mjs';
 import { summarize, resolve, notify } from './services.mjs';
 import { card, syncCard } from './cards.mjs';
+import { dependencyUpgrade } from './dependency-policy.mjs';
 
 const repo = 'slax-lab/FxEmbed';
 const prefix = 'sync/upstream-';
@@ -204,7 +205,10 @@ export async function sync({
     resolve: dry ? undefined : solver
   });
   const { conflicts, unresolved } = result;
-  const risk = files.filter(sensitive);
+  // Only remove the manifest gate for a verified dependency-only candidate.
+  const dependencyOnly =
+    !conflicts.length && !!result.sha && dependencyUpgrade(git, base, result.sha, files);
+  const risk = dependencyOnly ? [] : files.filter(sensitive);
   if (files.length > 100) risk.push('large change');
   const blocked = !result.sha;
   const reasons = [
@@ -214,7 +218,18 @@ export async function sync({
     blocked && '冲突未解决',
     !auto && '自动合并未启用'
   ].filter(Boolean);
-  const report = { base, source, count, total, files, conflicts, unresolved, risk, reasons };
+  const report = {
+    base,
+    source,
+    count,
+    total,
+    files,
+    conflicts,
+    unresolved,
+    risk,
+    reasons,
+    dependencyOnly
+  };
   if (dry) return { ...report, status: 'preview', candidate: result.sha };
   const next = result.sha ?? checkpoint(git, head, source, unresolved);
   if (!blocked && git(['diff', '--name-only', base, next, '--', '.github', 'tools/upstream']))

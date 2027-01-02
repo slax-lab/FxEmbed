@@ -1,12 +1,13 @@
 name: Sync FxEmbed upstream
+run-name: 'Upstream sync · ${{ github.event.schedule || github.event_name }} · UTC'
 
 on:
   schedule:
-    # UTC: daily 10:30 Asia/Shanghai; preserve the other frequency presets.
-    - cron: '30 2 * * *'
+    # 00:00 UTC = 08:00 Asia/Shanghai, Monday through Friday.
+    - cron: '0 0 * * 1-5'
     - cron: '17 1 * * 1'
-    - cron: '17 1 * * 0,2-6'
-    - cron: '17 13 * * *'
+    - cron: '17 1 * * 2-5'
+    - cron: '17 13 * * 1-5'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,9 +27,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        (vars.SYNC_ENABLED == 'true' &&
         (github.event_name == 'push' ||
-         (github.event.schedule == '30 2 * * *' && (vars.SYNC_FREQUENCY == 'daily' || !vars.SYNC_FREQUENCY)) ||
+         (github.event.schedule == '0 0 * * 1-5' && (vars.SYNC_FREQUENCY == 'daily' || !vars.SYNC_FREQUENCY)) ||
          (github.event.schedule == '17 1 * * 1' && vars.SYNC_FREQUENCY == 'weekly') ||
-         (vars.SYNC_FREQUENCY == 'twice-daily' && github.event.schedule != '30 2 * * *'))))
+         (vars.SYNC_FREQUENCY == 'twice-daily' && startsWith(github.event.schedule, '17 ')))))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency:

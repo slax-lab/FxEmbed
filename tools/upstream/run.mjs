@@ -7,6 +7,17 @@ import { notify } from './services.mjs';
 import { card } from './cards.mjs';
 
 const env = process.env;
+// Late Friday deliveries must not start a weekend sync. Manual runs and cleanup still work.
+if (env.GITHUB_EVENT_NAME === 'schedule') {
+  const day = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    weekday: 'short'
+  }).format();
+  if (day === 'Sat' || day === 'Sun') {
+    console.log('Skipping delayed schedule on a Shanghai weekend');
+    process.exit(0);
+  }
+}
 const dry = process.argv[2] === '--dry-run';
 const cwd = mkdtempSync(join(tmpdir(), 'fx-sync-'));
 let stage = 'preflight';
